@@ -31,6 +31,7 @@ import Photos
         self.session = session
         do {
             try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
+            excludeFromBackup()
             if let data = try? Data(contentsOf: stateURL) {
                 let saved = try JSONDecoder().decode(SavedLibrary.self, from: data)
                 groups = saved.groups
@@ -290,6 +291,14 @@ import Photos
         }
         let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
         currentID = remaining.first(where: \.needsReview)?.id
+    }
+    /// The folder holds re-creatable previews, and review state that only makes sense with them.
+    /// The flag can be lost when a folder is restored or moved, so it is set on every launch.
+    private func excludeFromBackup() {
+        var folder = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
     }
     /// Removes cached previews that no remaining group shows, such as lone photos after a scan.
     private func removeOrphanPreviews() {

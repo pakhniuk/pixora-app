@@ -181,6 +181,12 @@ import XCTest
         XCTAssertEqual(store.groups.count, 3)
     }
 
+    func testPreviewFolderIsExcludedFromBackup() throws {
+        _ = makeStore()
+        let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+    }
+
     func testSavedLonePhotoGroupIsNotPendingOrCurrent() {
         let store = makeStore()
         store.groups = [makeGroup("lone", ["x"]), makeGroup("pair", ["a", "b"])]
