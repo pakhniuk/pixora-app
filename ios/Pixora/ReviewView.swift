@@ -51,7 +51,7 @@ struct ReviewView: View {
                     }
                 } else {
                     ZStack(alignment: .topLeading) {
-                        Image(uiImage: store.image(shot)).resizable().scaledToFit().frame(maxWidth: .infinity).frame(
+                        PreviewImage(shot: shot).frame(maxWidth: .infinity).frame(
                             height: 280
                         ).background(Color.soft)
                         if shot.id == group.bestID && group.shots.count > 1 {
@@ -92,7 +92,7 @@ struct ReviewView: View {
                                 compare = false
                             } label: {
                                 ZStack(alignment: .bottomTrailing) {
-                                    Image(uiImage: store.image(item)).resizable().scaledToFill().frame(
+                                    PreviewImage(shot: item, contentMode: .fill).frame(
                                         width: 72, height: 88
                                     ).clipped()
                                     Image(systemName: group.kept.contains(item.id) ? "checkmark.circle.fill" : "circle")
@@ -153,7 +153,7 @@ struct ReviewView: View {
     }
     private func photo(_ shot: Shot, label: String) -> some View {
         VStack {
-            Image(uiImage: store.image(shot)).resizable().scaledToFit().frame(height: 240)
+            PreviewImage(shot: shot).frame(height: 240)
             Text(label).font(.caption)
         }.frame(maxWidth: .infinity)
     }

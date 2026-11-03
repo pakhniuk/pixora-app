@@ -143,29 +143,32 @@ struct RootView: View {
                             Button("Find Best shots with AI") { store.analyze(backend: backend) }.buttonStyle(
                                 PrimaryButton())
                         }
-                        ForEach(Array(store.pendingGroups.prefix(30))) { group in
-                            Button {
-                                store.currentID = group.id
-                            } label: {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    Image(
-                                        uiImage: store.image(
-                                            group.shots.first { $0.id == group.bestID } ?? group.shots[0])
-                                    )
-                                    .resizable().scaledToFill().frame(height: 195).clipped().clipShape(
-                                        RoundedRectangle(cornerRadius: 18))
-                                    HStack {
-                                        Text(group.title).font(.title3.weight(.medium))
-                                        Spacer()
-                                        Text("\(group.shots.count) photos").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    HStack {
-                                        Text("Review this group").font(.subheadline.weight(.semibold))
-                                        Spacer()
-                                        Image(systemName: "arrow.right")
-                                    }.padding(16).background(Color.sage, in: RoundedRectangle(cornerRadius: 14))
-                                }.padding(16).background(Color.soft, in: RoundedRectangle(cornerRadius: 24))
-                            }.buttonStyle(.plain).accessibilityIdentifier("group-\(group.id)")
+                        LazyVStack(alignment: .leading, spacing: 24) {
+                            ForEach(Array(store.pendingGroups.prefix(30))) { group in
+                                Button {
+                                    store.currentID = group.id
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        PreviewImage(
+                                            shot: group.shots.first { $0.id == group.bestID } ?? group.shots[0],
+                                            contentMode: .fill
+                                        )
+                                        .frame(height: 195).clipped().clipShape(
+                                            RoundedRectangle(cornerRadius: 18))
+                                        HStack {
+                                            Text(group.title).font(.title3.weight(.medium))
+                                            Spacer()
+                                            Text("\(group.shots.count) photos").font(.caption).foregroundStyle(
+                                                .secondary)
+                                        }
+                                        HStack {
+                                            Text("Review this group").font(.subheadline.weight(.semibold))
+                                            Spacer()
+                                            Image(systemName: "arrow.right")
+                                        }.padding(16).background(Color.sage, in: RoundedRectangle(cornerRadius: 14))
+                                    }.padding(16).background(Color.soft, in: RoundedRectangle(cornerRadius: 24))
+                                }.buttonStyle(.plain).accessibilityIdentifier("group-\(group.id)")
+                            }
                         }
                         if store.pendingGroups.count > 30 {
                             Text("The next groups appear as you finish reviewing.").font(.caption).foregroundStyle(

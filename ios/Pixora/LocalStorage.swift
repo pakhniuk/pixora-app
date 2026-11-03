@@ -1,0 +1,131 @@
+import SwiftUI
+
+/// Writes the saved library on a background queue. Rapid saves are coalesced so only
+/// the newest state is encoded, and writes always happen in the order they were asked for.
+final class LibraryWriter: @unchecked Sendable {
+    private let url: URL
+    private let queue = DispatchQueue(label: "pixora.library-writer", qos: .userInitiated)
+    private let lock = NSLock()
+    private var latest: SavedLibrary?
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    /// Fire-and-forget save for choices that can be made again.
+    func enqueue(_ library: SavedLibrary, onFailure: @escaping @Sendable () -> Void) {
+        lock.withLock { latest = library }
+        queue.async { [self] in
+            let next = lock.withLock {
+                let value = latest
+                latest = nil
+                return value
+            }
+            guard let next else { return }
+            do { try write(next) } catch { onFailure() }
+        }
+    }
+
+    /// Returns only after the state is on disk. The deletion journal depends on this.
+    func writeNow(_ library: SavedLibrary) async throws {
+        lock.withLock { latest = nil }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async { [self] in
+                continuation.resume(with: Result { try write(library) })
+            }
+        }
+    }
+
+    private func write(_ library: SavedLibrary) throws {
+        try JSONEncoder().encode(library).write(
+            to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+/// Reads, writes and decodes cached previews. Its async methods run off the main actor.
+final class PreviewStore: @unchecked Sendable {
+    private let directory: URL
+    private let decoded = NSCache<NSString, UIImage>()
+
+    init(directory: URL) {
+        self.directory = directory
+        decoded.totalCostLimit = 150 * 1024 * 1024
+    }
+
+    /// Includes the edit date because an edited photo keeps its ID but has a new preview.
+    func cacheKey(for shot: Shot) -> String {
+        "\(shot.id)|\(shot.modified?.timeIntervalSince1970 ?? 0)"
+    }
+
+    func data(for shot: Shot) throws -> Data {
+        if let name = shot.demoImage, let url = Bundle.main.url(forResource: name, withExtension: "jpg") {
+            return try Data(contentsOf: url)
+        }
+        return try Data(contentsOf: directory.appendingPathComponent(shot.id + ".jpg"))
+    }
+
+    func cachedImage(for shot: Shot) -> UIImage? {
+        decoded.object(forKey: cacheKey(for: shot) as NSString)
+    }
+
+    func image(for shot: Shot) async -> UIImage {
+        if let cached = cachedImage(for: shot) { return cached }
+        guard let data = try? data(for: shot), let image = UIImage(data: data) else {
+            return UIImage(systemName: "photo")!
+        }
+        let prepared = image.preparingForDisplay() ?? image
+        let cost = Int(prepared.size.width * prepared.size.height * prepared.scale * prepared.scale) * 4
+        decoded.setObject(prepared, forKey: cacheKey(for: shot) as NSString, cost: cost)
+        return prepared
+    }
+
+    /// Saves a scanned preview and returns the signature used to compare it.
+    func cachePreview(_ image: UIImage, id: String) async throws -> PhotoSignature {
+        guard let jpeg = image.jpegData(compressionQuality: 0.85) else {
+            throw AppFailure.message("Could not cache a preview.")
+        }
+        try jpeg.write(
+            to: directory.appendingPathComponent(id + ".jpg"),
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return try PhotoSignature.make(image)
+    }
+
+    func remove(id: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(id + ".jpg"))
+    }
+
+    /// Removes previews that no remaining group shows, such as lone photos after a scan.
+    func removeOrphans(keeping referenced: Set<String>) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "jpg" {
+            if !referenced.contains(file.deletingPathExtension().lastPathComponent) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+}
+
+/// Shows a cached preview, decoding it off the main actor. It shows a placeholder rather
+/// than the previous photo while loading, so a label can never sit under the wrong image.
+struct PreviewImage: View {
+    @EnvironmentObject private var store: LibraryStore
+    let shot: Shot
+    var contentMode: ContentMode = .fit
+    @State private var loaded: (key: String, image: UIImage)?
+
+    var body: some View {
+        let key = store.previews.cacheKey(for: shot)
+        let image = store.previews.cachedImage(for: shot) ?? (loaded?.key == key ? loaded?.image : nil)
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+            } else {
+                Color.soft
+            }
+        }
+        .task(id: key) {
+            let result = await store.previews.image(for: shot)
+            loaded = (key, result)
+        }
+    }
+}

@@ -86,7 +86,8 @@ struct PhotoLibrary {
     }
     static func preview(_ asset: PHAsset) async throws -> UIImage {
         let timeoutError = AppFailure.message("An iCloud photo took too long to download.")
-        return try await CancellableRequest<UIImage>.run(timeout: previewTimeout, timeoutError: timeoutError) { complete in
+        return try await CancellableRequest<UIImage>.run(timeout: previewTimeout, timeoutError: timeoutError) {
+            complete in
             let options = PHImageRequestOptions()
             options.deliveryMode = .highQualityFormat
             options.resizeMode = .exact

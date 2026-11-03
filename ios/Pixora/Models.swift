@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 import CryptoKit
 
-struct PhotoSignature: Codable {
+struct PhotoSignature: Codable, Sendable {
     let hash: UInt64
     let colors: [Double]
     let aspect: Double
@@ -59,7 +59,7 @@ struct PhotoSignature: Codable {
         return Self(hash: hash, colors: colors, aspect: Double(cg.width) / Double(cg.height), sharpness: sharpness)
     }
 }
-struct Shot: Codable, Identifiable {
+struct Shot: Codable, Identifiable, Sendable {
     let id: String
     let assetIdentifier: String?
     let label: String
@@ -68,14 +68,14 @@ struct Shot: Codable, Identifiable {
     let signature: PhotoSignature
     let demoImage: String?
 }
-struct AIReview: Codable {
+struct AIReview: Codable, Sendable {
     let bestShotId: String
     let reason: String
     let confidence: String
     let model: String
     let analyzedAt: String
 }
-struct PhotoGroup: Codable, Identifiable {
+struct PhotoGroup: Codable, Identifiable, Sendable {
     let id: String
     var title: String
     var shots: [Shot]
@@ -89,6 +89,29 @@ struct PhotoGroup: Codable, Identifiable {
     var needsReview: Bool { !reviewed && shots.count > 1 }
 }
 enum PhotoGrouping {
+    /// Clusters and merges a finished scan away from the main actor.
+    static func build(from shots: [Shot], previous: [PhotoGroup]) async -> [PhotoGroup] {
+        merge(clusters: clusters(from: shots), previous: previous)
+    }
+    /// Adds each photo to the first cluster it matches, within a 10-minute capture window.
+    static func clusters(from shots: [Shot]) -> [[Shot]] {
+        var clusters: [[Shot]] = []
+        for shot in shots {
+            let match = clusters.firstIndex { cluster in
+                cluster.allSatisfy { other in
+                    let closeInTime =
+                        abs((shot.created ?? .distantPast).timeIntervalSince(other.created ?? .distantPast)) < 600
+                    return closeInTime && shot.signature.matches(other.signature)
+                }
+            }
+            if let match {
+                clusters[match].append(shot)
+            } else {
+                clusters.append([shot])
+            }
+        }
+        return clusters
+    }
     /// Turns scan clusters into review groups. Photos with no similar match are left out.
     static func merge(clusters: [[Shot]], previous: [PhotoGroup]) -> [PhotoGroup] {
         let known = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -116,16 +139,17 @@ enum PhotoGrouping {
                     id: id, title: prior.title, shots: shots, bestID: keepsBest ? prior.bestID : best.id, kept: ids,
                     reviewed: true, manuallyEdited: prior.manuallyEdited, ai: keepsBest ? prior.ai : nil)
             }
-            return PhotoGroup(id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: best.id, kept: [best.id])
+            return PhotoGroup(
+                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: best.id, kept: [best.id])
         }
     }
 }
-struct PendingDeletion: Codable {
+struct PendingDeletion: Codable, Sendable {
     let groupID: String
     let kept: Set<String>
     let removed: [String]
 }
-struct SavedLibrary: Codable {
+struct SavedLibrary: Codable, Sendable {
     var groups: [PhotoGroup]
     var pending: PendingDeletion?
 }

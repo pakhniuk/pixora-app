@@ -9,7 +9,7 @@ struct AIRequestFailure: LocalizedError {
     var errorDescription: String? { message }
 }
 
-@MainActor struct AIClient {
+struct AIClient {
     // These mirror MAX_PHOTOS, MAX_BODY_BYTES and the per-image check in server/ai.ts.
     static let maxPhotos = 60
     static let maxBodyBytes = 28 * 1024 * 1024
@@ -17,7 +17,7 @@ struct AIRequestFailure: LocalizedError {
     static let tooLargeMessage = "This group is too large for AI comparison. You can review it manually."
     let baseURL: URL
     var session: URLSession = .shared
-    func compare(_ shots: [Shot], imageData: (Shot) throws -> Data) async throws -> AIReview {
+    func compare(_ shots: [Shot], imageData: @Sendable (Shot) throws -> Data) async throws -> AIReview {
         guard (2...Self.maxPhotos).contains(shots.count) else {
             throw AIRequestFailure(
                 status: nil, message: "AI supports 2–60 photos per group. You can review this group manually.")
@@ -26,6 +26,7 @@ struct AIRequestFailure: LocalizedError {
         // never leave the device. The OpenAI secret remains on the server.
         var imageCharacters = 0
         let photos = try shots.map { shot in
+            try Task.checkCancellation()
             let image = "data:image/jpeg;base64," + (try imageData(shot)).base64EncodedString()
             imageCharacters += image.utf8.count
             guard image.utf8.count <= Self.maxImageCharacters, imageCharacters <= Self.maxBodyBytes else {

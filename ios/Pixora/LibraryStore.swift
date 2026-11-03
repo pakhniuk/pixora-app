@@ -19,6 +19,8 @@ import Photos
     private let directory: URL
     private let session: URLSession
     private var stateURL: URL { directory.appendingPathComponent("library.json") }
+    let previews: PreviewStore
+    private let writer: LibraryWriter
     var pendingGroups: [PhotoGroup] { groups.filter(\.needsReview) }
     /// True when demo photos would replace groups from the owner's own library.
     var hasRealProgress: Bool { groups.contains { !$0.isDemo } }
@@ -29,6 +31,8 @@ import Photos
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Pixora", isDirectory: true)
         self.session = session
+        previews = PreviewStore(directory: self.directory)
+        writer = LibraryWriter(url: self.directory.appendingPathComponent("library.json"))
         do {
             try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
             excludeFromBackup()
@@ -43,21 +47,15 @@ import Photos
             if ProcessInfo.processInfo.arguments.contains("--ui-test-seed") { seedForUITests() }
         #endif
     }
-    func data(_ shot: Shot) throws -> Data {
-        if let name = shot.demoImage, let url = Bundle.main.url(forResource: name, withExtension: "jpg") {
-            return try Data(contentsOf: url)
-        }
-        return try Data(contentsOf: directory.appendingPathComponent(shot.id + ".jpg"))
-    }
-    func image(_ shot: Shot) -> UIImage {
-        (try? data(shot)).flatMap(UIImage.init(data:)) ?? UIImage(systemName: "photo")!
-    }
-    func persist() throws {
-        try JSONEncoder().encode(SavedLibrary(groups: groups, pending: pending)).write(
-            to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    func persist() async throws {
+        try await writer.writeNow(SavedLibrary(groups: groups, pending: pending))
     }
     func save() {
-        do { try persist() } catch { message = "Your changes could not be saved. Keep the app open and try again." }
+        writer.enqueue(SavedLibrary(groups: groups, pending: pending)) { [weak self] in
+            Task { @MainActor in
+                self?.message = "Your changes could not be saved. Keep the app open and try again."
+            }
+        }
     }
     #if DEBUG
         /// In-memory groups with no PhotoKit identifiers, so UI tests can never touch a real photo.
@@ -70,7 +68,8 @@ import Photos
             }
             failureCount = 2
             groups = [
-                PhotoGroup(id: "seed-0", title: "Seeded group", shots: [shot("s1"), shot("s2")], bestID: "s1", kept: ["s1"]),
+                PhotoGroup(
+                    id: "seed-0", title: "Seeded group", shots: [shot("s1"), shot("s2")], bestID: "s1", kept: ["s1"]),
                 PhotoGroup(id: "seed-lone", title: "One of a kind", shots: [shot("s3")], bestID: "s3", kept: ["s3"]),
             ]
         }
@@ -133,7 +132,7 @@ import Photos
                     throw AppFailure.message(
                         "No accessible photos yet. Choose photos in iPhone Settings, or try the demo.")
                 }
-                var clusters: [[Shot]] = []
+                var shots: [Shot] = []
                 var skipped = 0
                 for index in 0..<assets.count {
                     try Task.checkCancellation()
@@ -143,41 +142,30 @@ import Photos
                         let preview = try await PhotoLibrary.preview(asset)
                         try Task.checkCancellation()
                         let id = stableID(asset.localIdentifier)
-                        guard let jpeg = preview.jpegData(compressionQuality: 0.85) else {
-                            throw AppFailure.message("Could not cache a preview.")
-                        }
-                        try jpeg.write(
-                            to: directory.appendingPathComponent(id + ".jpg"),
-                            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                        let signature = try PhotoSignature.make(preview)
+                        let signature = try await previews.cachePreview(preview, id: id)
                         let shot = Shot(
                             id: id, assetIdentifier: asset.localIdentifier, label: "Photo \(index + 1)",
                             created: asset.creationDate, modified: asset.modificationDate, signature: signature,
                             demoImage: nil)
-                        if let match = clusters.firstIndex(where: { cluster in
-                            cluster.allSatisfy { other in
-                                let closeInTime =
-                                    abs((shot.created ?? .distantPast).timeIntervalSince(other.created ?? .distantPast))
-                                    < 600
-                                return closeInTime && signature.matches(other.signature)
-                            }
-                        }) {
-                            clusters[match].append(shot)
-                        } else {
-                            clusters.append([shot])
-                        }
+                        shots.append(shot)
                     } catch is CancellationError { throw CancellationError() } catch { skipped += 1 }
                     await Task.yield()
                 }
                 try Task.checkCancellation()
-                guard generation == scanID, !clusters.isEmpty else {
+                guard generation == scanID, !shots.isEmpty else {
                     throw AppFailure.message("Photos could not be loaded. Your previous review is unchanged.")
                 }
-                groups = PhotoGrouping.merge(clusters: clusters, previous: groups)
+                let merged = await PhotoGrouping.build(from: shots, previous: groups)
+                try Task.checkCancellation()
+                guard generation == scanID else { return }
+                groups = merged
                 pending = nil
                 currentID = nil
                 save()
-                removeOrphanPreviews()
+                let referenced = Set(merged.flatMap(\.shots).map(\.id))
+                await Task.detached(priority: .utility) { [previews] in
+                    previews.removeOrphans(keeping: referenced)
+                }.value
                 if skipped > 0 {
                     message =
                         "\(skipped) photos could not be downloaded and were skipped. Their originals were not changed."
@@ -227,7 +215,10 @@ import Photos
                 guard let group = groups.first(where: { $0.id == id && !$0.reviewed }) else { continue }
                 activity = "AI is comparing \(group.title)"
                 do {
-                    let result = try await AIClient(baseURL: url, session: session).compare(group.shots, imageData: data)
+                    let result = try await AIClient(baseURL: url, session: session).compare(group.shots) {
+                        [previews] shot in
+                        try previews.data(for: shot)
+                    }
                     try Task.checkCancellation()
                     guard generation == run, analysisRun == taskID,
                         let index = groups.firstIndex(where: { $0.id == id && !$0.reviewed })
@@ -268,15 +259,16 @@ import Photos
         let extras = snapshot.shots.filter { !kept.contains($0.id) }
         if !extras.isEmpty && !snapshot.isDemo {
             pending = PendingDeletion(groupID: groupID, kept: kept, removed: extras.map(\.id))
-            try persist()
+            do { try await persist() } catch {
+                pending = nil
+                throw error
+            }
             do { try await PhotoLibrary.delete(group: snapshot, removed: extras) } catch {
                 pending = nil
                 save()
                 throw error
             }
-            for shot in extras {
-                try? FileManager.default.removeItem(at: directory.appendingPathComponent(shot.id + ".jpg"))
-            }
+            for shot in extras { previews.remove(id: shot.id) }
             groups[index].shots.removeAll { !kept.contains($0.id) }
             if !kept.contains(groups[index].bestID) {
                 groups[index].bestID = groups[index].shots[0].id
@@ -286,7 +278,7 @@ import Photos
         groups[index].kept = kept
         groups[index].reviewed = true
         pending = nil
-        do { try persist() } catch {
+        do { try await persist() } catch {
             message =
                 "The Photos change finished, but review progress could not be saved. Reopen the app to recover it."
         }
@@ -300,16 +292,6 @@ import Photos
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
-    }
-    /// Removes cached previews that no remaining group shows, such as lone photos after a scan.
-    private func removeOrphanPreviews() {
-        let referenced = Set(groups.flatMap(\.shots).map(\.id))
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        for file in files where file.pathExtension == "jpg" {
-            if !referenced.contains(file.deletingPathExtension().lastPathComponent) {
-                try? FileManager.default.removeItem(at: file)
-            }
-        }
     }
     func recover() {
         guard let pending, let index = groups.firstIndex(where: { $0.id == pending.groupID }) else { return }
@@ -334,7 +316,9 @@ import Photos
     func resolvePending(present: Set<String>) {
         guard let pending, let index = groups.firstIndex(where: { $0.id == pending.groupID }) else { return }
         groups[index].shots.removeAll { pending.removed.contains($0.id) && !present.contains($0.id) }
-        if !groups[index].shots.contains(where: { $0.id == groups[index].bestID }), let first = groups[index].shots.first {
+        if !groups[index].shots.contains(where: { $0.id == groups[index].bestID }),
+            let first = groups[index].shots.first
+        {
             groups[index].bestID = first.id
             groups[index].ai = nil
         }
@@ -342,6 +326,6 @@ import Photos
         groups[index].reviewed = !groups[index].kept.isEmpty && pending.removed.allSatisfy { !present.contains($0) }
         self.pending = nil
         save()
-        removeOrphanPreviews()
+        previews.removeOrphans(keeping: Set(groups.flatMap(\.shots).map(\.id)))
     }
 }

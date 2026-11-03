@@ -212,6 +212,67 @@ import XCTest
         XCTAssertEqual(store.groups[0].bestID, "a")
     }
 
+    func testToggleSavesLatestStateInBackground() async throws {
+        let store = makeStore()
+        store.groups = [makeGroup("pair", ["a", "b"])]
+        let shot = store.groups[0].shots[1]
+        for _ in 0..<21 { store.toggle(shot, in: "pair") }
+        try await store.persist()
+        let data = try Data(contentsOf: directory.appendingPathComponent("library.json"))
+        let saved = try JSONDecoder().decode(SavedLibrary.self, from: data)
+        XCTAssertEqual(saved.groups[0].kept, ["a", "b"])
+    }
+
+    func testJournalWriteIsOnDiskWhenItReturns() async throws {
+        let writer = LibraryWriter(url: directory.appendingPathComponent("library.json"))
+        let journal = PendingDeletion(groupID: "g", kept: ["a"], removed: ["b"])
+        writer.enqueue(SavedLibrary(groups: [], pending: nil)) {}
+        try await writer.writeNow(SavedLibrary(groups: [], pending: journal))
+        let data = try Data(contentsOf: directory.appendingPathComponent("library.json"))
+        XCTAssertEqual(try JSONDecoder().decode(SavedLibrary.self, from: data).pending?.groupID, "g")
+    }
+
+    func testAIClientLoadsImagesOffTheMainThread() async throws {
+        StubURLProtocol.handler = { _ in StubURLProtocol.success(bestShotID: "a") }
+        let client = AIClient(baseURL: URL(string: "https://stub.invalid")!, session: StubURLProtocol.session())
+        let review = try await client.compare([makeShot("a"), makeShot("b")]) { _ in
+            XCTAssertFalse(Thread.isMainThread)
+            return Data([1])
+        }
+        XCTAssertEqual(review.bestShotId, "a")
+    }
+
+    func testDecodedPreviewIsCachedAndAMissingOneIsNot() async throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
+        let jpeg = renderer.jpegData(withCompressionQuality: 0.8) { $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4)) }
+        try jpeg.write(to: directory.appendingPathComponent("a.jpg"))
+        let previews = PreviewStore(directory: directory)
+        let shot = makeShot("a")
+        XCTAssertNil(previews.cachedImage(for: shot))
+        let first = await previews.image(for: shot)
+        XCTAssertTrue(previews.cachedImage(for: shot) === first)
+        _ = await previews.image(for: makeShot("missing"))
+        XCTAssertNil(previews.cachedImage(for: makeShot("missing")))
+    }
+
+    func testCachedPreviewIsNotReusedAfterThePhotoIsEdited() async throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
+        let jpeg = renderer.jpegData(withCompressionQuality: 0.8) { $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4)) }
+        try jpeg.write(to: directory.appendingPathComponent("a.jpg"))
+        let previews = PreviewStore(directory: directory)
+        _ = await previews.image(for: makeShot("a"))
+        XCTAssertNil(previews.cachedImage(for: makeShot("a", modified: Date(timeIntervalSince1970: 999))))
+    }
+
+    func testClusteringKeepsSimilarPhotosInTheCaptureWindow() {
+        let clusters = PhotoGrouping.clusters(from: [
+            makeShot("a", created: Date(timeIntervalSince1970: 0)),
+            makeShot("b", created: Date(timeIntervalSince1970: 300)),
+            makeShot("late", created: Date(timeIntervalSince1970: 5000)),
+        ])
+        XCTAssertEqual(clusters.map { $0.map(\.id) }, [["a", "b"], ["late"]])
+    }
+
     func testSavedLonePhotoGroupIsNotPendingOrCurrent() {
         let store = makeStore()
         store.groups = [makeGroup("lone", ["x"]), makeGroup("pair", ["a", "b"])]

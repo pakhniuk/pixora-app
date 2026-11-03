@@ -15,6 +15,12 @@
       "path": "LibraryStore.swift",
       "sourceTree": "<group>"
     },
+    "8579CD6FFE6268464C41194D": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LocalStorage.swift",
+      "sourceTree": "<group>"
+    },
     "8BF4A28E43F6CF370D3EE1C2": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
@@ -80,6 +86,7 @@
       "children": [
         "045A0D5C84DC6D9D8FE3C3BF",
         "F697CD6B048455BA0C081F0D",
+        "8579CD6FFE6268464C41194D",
         "8BF4A28E43F6CF370D3EE1C2",
         "D41E93993F611FEE55FB3F44",
         "EFF85425AA8B8292D35C2D9E",
@@ -232,6 +239,10 @@
       "isa": "PBXBuildFile",
       "fileRef": "F697CD6B048455BA0C081F0D"
     },
+    "21E10A7E3DF3DD88B0AF542C": {
+      "isa": "PBXBuildFile",
+      "fileRef": "8579CD6FFE6268464C41194D"
+    },
     "E6CC8AB6B756DC3EA9F7B141": {
       "isa": "PBXBuildFile",
       "fileRef": "8BF4A28E43F6CF370D3EE1C2"
@@ -258,6 +269,7 @@
       "files": [
         "DDA321F4FB63E056AC41BB7B",
         "5073AE994D3FCF72094C13BD",
+        "21E10A7E3DF3DD88B0AF542C",
         "E6CC8AB6B756DC3EA9F7B141",
         "F8789152027C12C34FA8D7EC",
         "456B5473D0088E4A893568F3",
