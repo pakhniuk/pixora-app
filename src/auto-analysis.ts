@@ -40,7 +40,7 @@ export async function analyzeFolderGroups(options: {
   const { signal, getGroup, isReviewed, onProgress, applyResult } = options;
   const candidates = options.groups.filter(group => group.shots.length > 1 && !isReviewed(group.id));
   const cached = candidates.filter(group => group.aiReview).length;
-  let state: BatchState = { ...emptyBatch(), phase: 'running', total: candidates.length, compared: cached, processed: cached };
+  const state: BatchState = { ...emptyBatch(), phase: 'running', total: candidates.length, compared: cached, processed: cached };
   const publish = () => { if (!signal.aborted) onProgress({ ...state, failed: { ...state.failed } }); };
   publish();
   if (cached === candidates.length) return { ...state, phase: 'complete' };

@@ -1,0 +1,5 @@
+dist/
+ios/
+playwright-report/
+test-results/
+package-lock.json
