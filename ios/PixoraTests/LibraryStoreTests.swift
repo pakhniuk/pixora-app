@@ -154,6 +154,33 @@ import XCTest
         XCTAssertEqual(store.message?.contains("HTTPS AI server"), true)
     }
 
+    private func storeWithJournal() throws -> LibraryStore {
+        let group = makeGroup("real", ["a", "b"])
+        let journal = PendingDeletion(groupID: "real", kept: ["a"], removed: ["b"])
+        let saved = SavedLibrary(groups: [group], pending: journal)
+        try JSONEncoder().encode(saved).write(to: directory.appendingPathComponent("library.json"))
+        return makeStore()
+    }
+
+    func testDemoCannotReplaceAPendingJournal() async throws {
+        let store = try storeWithJournal()
+        store.demo()
+        XCTAssertNotNil(store.pending)
+        XCTAssertEqual(store.groups.map(\.id), ["real"])
+        XCTAssertEqual(store.message?.contains("needs verification"), true)
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.pending?.removed, ["b"])
+    }
+
+    func testDemoReplacesProgressWhenNoJournalIsPending() {
+        let store = makeStore()
+        store.groups = [makeGroup("real", ["a", "b"])]
+        XCTAssertTrue(store.hasRealProgress)
+        store.demo()
+        XCTAssertFalse(store.hasRealProgress)
+        XCTAssertEqual(store.groups.count, 3)
+    }
+
     func testSavedLonePhotoGroupIsNotPendingOrCurrent() {
         let store = makeStore()
         store.groups = [makeGroup("lone", ["x"]), makeGroup("pair", ["a", "b"])]

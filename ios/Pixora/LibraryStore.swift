@@ -11,7 +11,7 @@ import Photos
     @Published var deleting = false
     @Published var limited = false
     @Published var failureCount = 0
-    private var pending: PendingDeletion?
+    @Published private(set) var pending: PendingDeletion?
     private var analysisTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var generation = UUID()
@@ -20,6 +20,8 @@ import Photos
     private let session: URLSession
     private var stateURL: URL { directory.appendingPathComponent("library.json") }
     var pendingGroups: [PhotoGroup] { groups.filter(\.needsReview) }
+    /// True when demo photos would replace groups from the owner's own library.
+    var hasRealProgress: Bool { groups.contains { !$0.isDemo } }
     var current: PhotoGroup? { groups.first { $0.id == currentID && $0.needsReview } }
     init(directory: URL? = nil, session: URLSession = .shared) {
         self.directory =
@@ -36,6 +38,9 @@ import Photos
             }
         } catch { message = "Your saved review could not be restored. Please scan Photos again." }
         if ProcessInfo.processInfo.arguments.contains("--demo") { demo() }
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-seed") { seedForUITests() }
+        #endif
     }
     func data(_ shot: Shot) throws -> Data {
         if let name = shot.demoImage, let url = Bundle.main.url(forResource: name, withExtension: "jpg") {
@@ -53,12 +58,31 @@ import Photos
     func save() {
         do { try persist() } catch { message = "Your changes could not be saved. Keep the app open and try again." }
     }
+    #if DEBUG
+        /// In-memory groups with no PhotoKit identifiers, so UI tests can never touch a real photo.
+        private func seedForUITests() {
+            let signature = PhotoSignature(hash: 0, colors: [], aspect: 1, sharpness: 0)
+            func shot(_ id: String) -> Shot {
+                Shot(
+                    id: id, assetIdentifier: nil, label: id, created: nil, modified: nil, signature: signature,
+                    demoImage: nil)
+            }
+            groups = [
+                PhotoGroup(id: "seed-0", title: "Seeded group", shots: [shot("s1"), shot("s2")], bestID: "s1", kept: ["s1"]),
+                PhotoGroup(id: "seed-lone", title: "One of a kind", shots: [shot("s3")], bestID: "s3", kept: ["s3"]),
+            ]
+        }
+    #endif
     func demo() {
         guard !deleting, !scanning else { return }
+        // The journal is the only record of an unverified deletion, so it must not be replaced.
+        guard pending == nil else {
+            message = "A previous deletion needs verification. Scan Photos again before using demo photos."
+            return
+        }
         pause()
         generation = UUID()
         currentID = nil
-        pending = nil
         groups = [("By the lake", "lake"), ("Evening walk", "forest"), ("Mountain weekend", "mountain")].enumerated()
             .map { index, pair in
                 let signature = try! PhotoSignature.make(

@@ -34,6 +34,7 @@ struct RootView: View {
     @AppStorage("backendURL") private var backend = RootView.defaultBackend
     @State private var settings = false
     @State private var serverToken = ""
+    @State private var demoConfirmation = false
     static var defaultBackend: String {
         #if targetEnvironment(simulator)
             return "http://localhost:5173"
@@ -196,10 +197,27 @@ struct RootView: View {
                 }
                 Section("Preview") {
                     Button("Use demo photos") {
-                        store.demo()
-                        settings = false
-                    }.disabled(store.scanning || store.deleting)
+                        if store.hasRealProgress {
+                            demoConfirmation = true
+                        } else {
+                            store.demo()
+                            settings = false
+                        }
+                    }.disabled(store.scanning || store.deleting || store.pending != nil)
+                    if store.pending != nil {
+                        Text("A previous deletion needs verification. Scan Photos again before using demo photos.")
+                            .font(.caption)
+                    }
                 }
+            }
+            .alert("Replace your review with demo photos?", isPresented: $demoConfirmation) {
+                Button("Replace", role: .destructive) {
+                    store.demo()
+                    settings = false
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Your groups, picks and review progress in Pixora will be replaced. Your photos are not changed.")
             }
             .navigationTitle("Settings").toolbar {
                 ToolbarItem(placement: .confirmationAction) {
