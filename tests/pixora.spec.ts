@@ -1,13 +1,20 @@
 import { test, expect } from './fixtures';
 
-test('opens a group, previews independently of keep selections, and persists picks', async ({ page }) => {
+test('opens a group, previews independently of keep selections, and persists picks', async ({
+  page,
+}) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Keep the best. Let the rest go.' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Keep the best. Let the rest go.' }),
+  ).toBeVisible();
   await page.getByRole('link', { name: 'Review this group' }).click();
   await expect(page).toHaveURL(/\/review\/by-the-lake$/);
   await expect(page.getByRole('button', { name: 'Keep 1 · Delete 3' })).toBeVisible();
   await page.getByRole('button', { name: 'Preview photo 2.', exact: false }).click();
-  await expect(page.getByRole('button', { name: 'Keep this photo' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: 'Keep this photo' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await expect(page.getByRole('button', { name: 'Keep 1 · Delete 3' })).toBeVisible();
   await page.getByRole('button', { name: 'Keep this photo' }).click();
   await expect(page.getByRole('button', { name: 'Keep 2 · Delete 2' })).toBeVisible();
@@ -17,7 +24,9 @@ test('opens a group, previews independently of keep selections, and persists pic
   await expect(page).toHaveURL('/');
 });
 
-test('compares against Best shot without changing selections and prevents keeping zero', async ({ page }) => {
+test('compares against Best shot without changing selections and prevents keeping zero', async ({
+  page,
+}) => {
   await page.goto('/review/by-the-lake');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
   await expect(page.locator('.comparison figure')).toHaveCount(2);
@@ -29,7 +38,9 @@ test('compares against Best shot without changing selections and prevents keepin
   await expect(page.getByText('Choose at least one photo to keep.')).toBeVisible();
 });
 
-test('cancels confirmation, confirms removal from the demo queue, and supports browser back', async ({ page }) => {
+test('cancels confirmation, confirms removal from the demo queue, and supports browser back', async ({
+  page,
+}) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Review this group' }).click();
   await page.getByRole('button', { name: 'Keep 1 · Delete 3' }).click();
@@ -49,7 +60,9 @@ test('cancels confirmation, confirms removal from the demo queue, and supports b
   await expect(page.getByRole('heading', { name: 'By the lake', exact: true })).toHaveCount(0);
 });
 
-test('keeps every photo without a deletion dialog, reaches completion, and resets', async ({ page }) => {
+test('keeps every photo without a deletion dialog, reaches completion, and resets', async ({
+  page,
+}) => {
   await page.goto('/');
   for (const count of [4, 5, 3]) {
     await page.getByRole('link', { name: 'Review this group' }).click();
@@ -78,12 +91,20 @@ test('handles invalid routes, broken saved data, and narrow layouts', async ({ p
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(page).toHaveURL('/review/evening-walk');
   await expect(page.locator('.hero-photo img')).toHaveJSProperty('complete', true);
-  expect(await page.locator('.hero-photo img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  expect(
+    await page.locator('.hero-photo img').evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBeGreaterThan(0);
 });
 
-test('continues through unreviewed groups, wraps around, and returns home after the final deletion', async ({ page }) => {
+test('continues through unreviewed groups, wraps around, and returns home after the final deletion', async ({
+  page,
+}) => {
   await page.goto('/review/mountain-weekend');
-  for (const [extras, destination] of [[2, '/review/by-the-lake'], [3, '/review/evening-walk'], [4, '/']] as const) {
+  for (const [extras, destination] of [
+    [2, '/review/by-the-lake'],
+    [3, '/review/evening-walk'],
+    [4, '/'],
+  ] as const) {
     await page.getByRole('button', { name: `Keep 1 · Delete ${extras}`, exact: true }).click();
     await page.getByRole('button', { name: `Delete ${extras} photos`, exact: true }).click();
     await expect(page).toHaveURL(destination);

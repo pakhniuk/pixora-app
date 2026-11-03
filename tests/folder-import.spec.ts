@@ -15,7 +15,12 @@ test.beforeAll(async () => {
   invalid = join(fixtures, 'Documents');
   unreadable = join(fixtures, 'Unreadable');
   largeGroup = join(fixtures, 'Many similar photos');
-  await Promise.all([mkdir(join(photos, 'Walks'), { recursive: true }), mkdir(invalid), mkdir(unreadable), mkdir(largeGroup)]);
+  await Promise.all([
+    mkdir(join(photos, 'Walks'), { recursive: true }),
+    mkdir(invalid),
+    mkdir(unreadable),
+    mkdir(largeGroup),
+  ]);
   await Promise.all([
     copyFile('public/photos/lake.jpg', join(photos, '01-lake.jpg')),
     copyFile('public/photos/lake.jpg', join(photos, '02-lake-copy.jpg')),
@@ -24,13 +29,19 @@ test.beforeAll(async () => {
     writeFile(join(photos, 'notes.txt'), 'An unrelated file, not a photo'),
     writeFile(join(invalid, 'notes.txt'), 'No photos here'),
     writeFile(join(unreadable, 'broken.jpg'), 'not a JPEG'),
-    ...Array.from({ length: 7 }, (_, i) => copyFile('public/photos/lake.jpg', join(largeGroup, `lake-${i}.jpg`))),
+    ...Array.from({ length: 7 }, (_, i) =>
+      copyFile('public/photos/lake.jpg', join(largeGroup, `lake-${i}.jpg`)),
+    ),
   ]);
 });
 
-test.afterAll(async () => { await rm(fixtures, { recursive: true, force: true }); });
+test.afterAll(async () => {
+  await rm(fixtures, { recursive: true, force: true });
+});
 
-test('chooses a real directory, groups matching photos, and keeps unrelated photos separate', async ({ page }) => {
+test('chooses a real directory, groups matching photos, and keeps unrelated photos separate', async ({
+  page,
+}) => {
   await page.goto('/');
   const chooserEvent = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose folder', exact: true }).click();
@@ -46,36 +57,64 @@ test('chooses a real directory, groups matching photos, and keeps unrelated phot
   await page.getByRole('link', { name: 'Review this group' }).click();
   await expect(page.getByRole('button', { name: 'Keep 1 · Set aside 1' })).toBeVisible();
   await expect(page.getByText('Local pick', { exact: true })).toBeVisible();
-  expect(await page.locator('.hero-photo img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  expect(
+    await page.locator('.hero-photo img').evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Preview photo 2.', exact: false }).click();
   await expect(page.locator('.hero-photo img')).toHaveAttribute('alt', /02-lake-copy.jpg/);
   await page.getByRole('button', { name: 'Keep this photo' }).click();
   await expect(page.getByRole('button', { name: 'Keep all 2 photos' })).toBeVisible();
   // Wait for the asynchronous IndexedDB write before tearing the page down.
-  await expect.poll(() => page.evaluate(() => new Promise<number>((resolve, reject) => {
-    const request = indexedDB.open('pixora-photos', 1);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction('library', 'readonly');
-      const selection = tx.objectStore('library').get('selection');
-      tx.oncomplete = () => { db.close(); resolve(Math.max(0, ...Object.values(selection.result.kept as Record<string, string[]>).map(ids => ids.length))); };
-      tx.onerror = () => { db.close(); reject(tx.error); };
-    };
-  }))).toBe(2);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const request = indexedDB.open('pixora-photos', 1);
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const db = request.result;
+              const tx = db.transaction('library', 'readonly');
+              const selection = tx.objectStore('library').get('selection');
+              tx.oncomplete = () => {
+                db.close();
+                resolve(
+                  Math.max(
+                    0,
+                    ...Object.values(selection.result.kept as Record<string, string[]>).map(
+                      ids => ids.length,
+                    ),
+                  ),
+                );
+              };
+              tx.onerror = () => {
+                db.close();
+                reject(tx.error);
+              };
+            };
+          }),
+      ),
+    )
+    .toBe(2);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Keep all 2 photos' })).toBeVisible();
   await expect(page.locator('.hero-photo img')).toHaveJSProperty('complete', true);
-  expect(await page.locator('.hero-photo img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  expect(
+    await page.locator('.hero-photo img').evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBeGreaterThan(0);
 });
 
-test('saves imported review results without changing files and supports single photos', async ({ page }) => {
+test('saves imported review results without changing files and supports single photos', async ({
+  page,
+}) => {
   await page.goto('/');
   await page.getByLabel('Choose a photo folder').setInputFiles(photos);
   await expect(page.getByRole('button', { name: 'Change folder' })).toBeEnabled();
   await page.getByRole('link', { name: 'Review this group' }).click();
   await page.getByRole('button', { name: 'Keep 1 · Set aside 1' }).click();
-  await expect(page.getByRole('dialog')).toContainText('Original files in your folder will not be deleted.');
+  await expect(page.getByRole('dialog')).toContainText(
+    'Original files in your folder will not be deleted.',
+  );
   await page.getByRole('button', { name: 'Set aside 1 photo', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'forest.jpg' })).toBeVisible();
   await page.reload();
@@ -94,7 +133,9 @@ test('saves imported review results without changing files and supports single p
   await expect(page.getByRole('heading', { name: 'By the lake', exact: true })).toBeVisible();
 });
 
-test('retains the current library after a cancelled or unusable folder selection', async ({ page }) => {
+test('retains the current library after a cancelled or unusable folder selection', async ({
+  page,
+}) => {
   await page.goto('/');
   await page.getByLabel('Choose a photo folder').dispatchEvent('cancel');
   await expect(page.getByRole('heading', { name: 'By the lake', exact: true })).toBeVisible();

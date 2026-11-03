@@ -1,6 +1,8 @@
 import { test, expect } from './fixtures';
 
-test('uses a desktop workspace and preserves the review, compare and next-group flow', async ({ page }) => {
+test('uses a desktop workspace and preserves the review, compare and next-group flow', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   const shell = await page.locator('.app-shell').boundingBox();
