@@ -9,8 +9,8 @@ import type { Plugin } from 'vite';
 import { isLocalAppRequest } from './local-request.ts';
 
 const execute = promisify(execFile);
-export type FileProof = { id: string; relativePath: string; sha256: string };
-export type DeleteResult = { removed: string[]; error?: string };
+type FileProof = { id: string; relativePath: string; sha256: string };
+type DeleteResult = { removed: string[]; error?: string };
 type Platform = { choose: () => Promise<string>; trash: (path: string) => Promise<void> };
 export async function moveToMacTrash(path: string) {
   await execute('/usr/bin/trash', ['-s', path], { timeout: 30_000 });

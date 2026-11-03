@@ -3,7 +3,7 @@ import type { Plugin } from 'vite';
 import { isLocalAppRequest } from './local-request.ts';
 
 type PhotoInput = { id: string; image: string };
-export type AiResult = {
+type AiResult = {
   bestShotId: string;
   reason: string;
   confidence: 'high' | 'medium' | 'low';
@@ -177,7 +177,7 @@ async function compareBatch(
   return result as Omit<AiResult, 'model' | 'analyzedAt'>;
 }
 
-export async function analyzePhotos(
+async function analyzePhotos(
   photos: PhotoInput[],
   settings: Settings,
   signal: AbortSignal,

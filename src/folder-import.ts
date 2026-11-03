@@ -13,13 +13,13 @@ export type FolderInfo = {
   aiError?: string;
   accessToken?: string;
 };
-export type StoredFolder = {
+type StoredFolder = {
   version: 1;
   info: FolderInfo;
   groups: PhotoGroup[];
   previews: { id: string; blob: Blob }[];
 };
-export type OpenFolder = { info: FolderInfo; groups: PhotoGroup[]; urls: string[] };
+type OpenFolder = { info: FolderInfo; groups: PhotoGroup[]; urls: string[] };
 
 type Analysis = {
   shot: Shot;
