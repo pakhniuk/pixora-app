@@ -187,6 +187,31 @@ import XCTest
         XCTAssertEqual(values.isExcludedFromBackup, true)
     }
 
+    func testRecoveryRemovesOrphanedPreviewsAndClearsTheJournal() throws {
+        let store = try storeWithJournal()
+        try writePreviews(["a", "b", "unrelated"])
+        store.resolvePending(present: ["a"])
+        XCTAssertNil(store.pending)
+        XCTAssertEqual(store.groups[0].shots.map(\.id), ["a"])
+        XCTAssertTrue(store.groups[0].reviewed)
+        let file = { (id: String) in self.directory.appendingPathComponent(id + ".jpg").path }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file("a")))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file("b")))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file("unrelated")))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("library.json").path))
+    }
+
+    func testRecoveryMovesBestPickOffADeletedPhoto() throws {
+        var group = makeGroup("real", ["a", "b"])
+        group.bestID = "b"
+        let journal = PendingDeletion(groupID: "real", kept: ["a"], removed: ["b"])
+        let saved = SavedLibrary(groups: [group], pending: journal)
+        try JSONEncoder().encode(saved).write(to: directory.appendingPathComponent("library.json"))
+        let store = makeStore()
+        store.resolvePending(present: ["a"])
+        XCTAssertEqual(store.groups[0].bestID, "a")
+    }
+
     func testSavedLonePhotoGroupIsNotPendingOrCurrent() {
         let store = makeStore()
         store.groups = [makeGroup("lone", ["x"]), makeGroup("pair", ["a", "b"])]

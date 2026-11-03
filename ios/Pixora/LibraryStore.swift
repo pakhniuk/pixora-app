@@ -68,6 +68,7 @@ import Photos
                     id: id, assetIdentifier: nil, label: id, created: nil, modified: nil, signature: signature,
                     demoImage: nil)
             }
+            failureCount = 2
             groups = [
                 PhotoGroup(id: "seed-0", title: "Seeded group", shots: [shot("s1"), shot("s2")], bestID: "s1", kept: ["s1"]),
                 PhotoGroup(id: "seed-lone", title: "One of a kind", shots: [shot("s3")], bestID: "s3", kept: ["s3"]),
@@ -327,10 +328,20 @@ import Photos
         let found = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
         var present = Set<String>()
         found.enumerateObjects { asset, _, _ in present.insert(stableID(asset.localIdentifier)) }
+        resolvePending(present: present)
+    }
+    /// Applies the journal once PhotoKit has said which of the group's photos still exist.
+    func resolvePending(present: Set<String>) {
+        guard let pending, let index = groups.firstIndex(where: { $0.id == pending.groupID }) else { return }
         groups[index].shots.removeAll { pending.removed.contains($0.id) && !present.contains($0.id) }
+        if !groups[index].shots.contains(where: { $0.id == groups[index].bestID }), let first = groups[index].shots.first {
+            groups[index].bestID = first.id
+            groups[index].ai = nil
+        }
         groups[index].kept = pending.kept.intersection(present)
         groups[index].reviewed = !groups[index].kept.isEmpty && pending.removed.allSatisfy { !present.contains($0) }
         self.pending = nil
         save()
+        removeOrphanPreviews()
     }
 }

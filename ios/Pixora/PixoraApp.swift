@@ -131,6 +131,12 @@ struct RootView: View {
                             Text("\(store.pendingGroups.count) groups ready for review").font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
+                        if store.failureCount > 0 {
+                            Text(
+                                "AI could not compare \(store.failureCount) \(store.failureCount == 1 ? "group" : "groups"). Their picks have not changed."
+                            )
+                            .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ai-failure-count")
+                        }
                         if !store.analyzing
                             && store.pendingGroups.contains(where: { !$0.isDemo && $0.shots.count > 1 && $0.ai == nil })
                         {

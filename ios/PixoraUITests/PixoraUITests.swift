@@ -68,6 +68,12 @@ final class PixoraUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 groups ready for review"].exists)
     }
 
+    func testAIFailureCountIsShown() {
+        let app = launch("--ui-test-seed")
+        assertLabel(
+            app.staticTexts["ai-failure-count"], "AI could not compare 2 groups. Their picks have not changed.")
+    }
+
     func testDemoAsksBeforeReplacingRealProgress() {
         let app = launch("--ui-test-seed")
         tap(openDemoOption(app))
