@@ -161,8 +161,9 @@ test('server rejects traversal, linked files, cross-origin requests and duplicat
   } finally { await f.close(); }
 });
 
-test('native macOS adapter moves a disposable file out of its original directory', async () => {
-  test.skip(process.platform !== 'darwin', 'The system Trash command is macOS only.');
+// Explicit opt-in only: this test runs the real system Trash command on a disposable file.
+test('native macOS adapter moves a disposable file out of its original directory', { tag: '@native' }, async () => {
+  test.skip(process.env.PIXORA_NATIVE_TRASH_TEST !== '1' || process.platform !== 'darwin', 'Requires an intentional macOS run with PIXORA_NATIVE_TRASH_TEST=1.');
   const { moveToMacTrash } = await import('../server/folders');
   const { homedir } = await import('node:os');
   const { randomUUID } = await import('node:crypto');

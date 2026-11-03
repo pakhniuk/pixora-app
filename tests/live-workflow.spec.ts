@@ -8,7 +8,7 @@ import { createFolderMiddleware, chooseMacFolder, moveToMacTrash } from '../serv
 
 // Explicit opt-in only: this test opens the REAL native macOS picker, spends
 // two vision API requests, and trashes only its own disposable fixture photos.
-test('live: one native folder selection → real AI → confirmed Trash → next group', async ({ page }) => {
+test('live: one native folder selection → real AI → confirmed Trash → next group', { tag: '@native' }, async ({ page }) => {
   test.skip(process.env.PIXORA_LIVE_WORKFLOW !== '1' || process.platform !== 'darwin', 'Requires an intentional live macOS verification run.');
   test.setTimeout(480_000);
   const runId = process.env.PIXORA_LIVE_RUN_ID || randomUUID();
