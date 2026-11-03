@@ -15,6 +15,12 @@
       "path": "LibraryStore.swift",
       "sourceTree": "<group>"
     },
+    "8579CD6FFE6268464C41194D": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LocalStorage.swift",
+      "sourceTree": "<group>"
+    },
     "8BF4A28E43F6CF370D3EE1C2": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
@@ -80,6 +86,7 @@
       "children": [
         "045A0D5C84DC6D9D8FE3C3BF",
         "F697CD6B048455BA0C081F0D",
+        "8579CD6FFE6268464C41194D",
         "8BF4A28E43F6CF370D3EE1C2",
         "D41E93993F611FEE55FB3F44",
         "EFF85425AA8B8292D35C2D9E",
@@ -120,11 +127,46 @@
       "path": "PixoraUITests.xctest",
       "sourceTree": "BUILT_PRODUCTS_DIR"
     },
+    "B668D60D971639EE61C15278": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "CancellableRequestTests.swift",
+      "sourceTree": "<group>"
+    },
+    "1AE0283A17C1B92D2D6E832E": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LibraryStoreTests.swift",
+      "sourceTree": "<group>"
+    },
+    "F1352008CDBF6BE18E67CAB5": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "TestSupport.swift",
+      "sourceTree": "<group>"
+    },
+    "94D2B8E0EDAC37B3B2B5C4A2": {
+      "isa": "PBXGroup",
+      "children": [
+        "B668D60D971639EE61C15278",
+        "1AE0283A17C1B92D2D6E832E",
+        "F1352008CDBF6BE18E67CAB5"
+      ],
+      "sourceTree": "<group>",
+      "path": "PixoraTests"
+    },
+    "D395CD88D9722089E4F2720D": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "wrapper.cfbundle",
+      "path": "PixoraTests.xctest",
+      "sourceTree": "BUILT_PRODUCTS_DIR"
+    },
     "FE0A091FDBFB3E9C31B7A1BD": {
       "isa": "PBXGroup",
       "children": [
         "C2B6AF95E5FB6AF04547C8EA",
-        "77EB3AD38D803EC3C3DF9309"
+        "77EB3AD38D803EC3C3DF9309",
+        "D395CD88D9722089E4F2720D"
       ],
       "sourceTree": "<group>",
       "name": "Products"
@@ -134,6 +176,7 @@
       "children": [
         "54C3B037D8EEE3D60E0AE627",
         "39FDEC1194D94212B871A28B",
+        "94D2B8E0EDAC37B3B2B5C4A2",
         "FE0A091FDBFB3E9C31B7A1BD"
       ],
       "sourceTree": "<group>",
@@ -154,7 +197,9 @@
         "INFOPLIST_FILE": "Pixora/Info.plist",
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
-        "SWIFT_OPTIMIZATION_LEVEL": "-Onone"
+        "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
+        "ENABLE_TESTABILITY": "YES",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
       },
       "name": "Debug"
     },
@@ -194,6 +239,10 @@
       "isa": "PBXBuildFile",
       "fileRef": "F697CD6B048455BA0C081F0D"
     },
+    "21E10A7E3DF3DD88B0AF542C": {
+      "isa": "PBXBuildFile",
+      "fileRef": "8579CD6FFE6268464C41194D"
+    },
     "E6CC8AB6B756DC3EA9F7B141": {
       "isa": "PBXBuildFile",
       "fileRef": "8BF4A28E43F6CF370D3EE1C2"
@@ -220,6 +269,7 @@
       "files": [
         "DDA321F4FB63E056AC41BB7B",
         "5073AE994D3FCF72094C13BD",
+        "21E10A7E3DF3DD88B0AF542C",
         "E6CC8AB6B756DC3EA9F7B141",
         "F8789152027C12C34FA8D7EC",
         "456B5473D0088E4A893568F3",
@@ -302,7 +352,9 @@
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "GENERATE_INFOPLIST_FILE": "YES",
         "TEST_TARGET_NAME": "Pixora",
-        "SWIFT_OPTIMIZATION_LEVEL": "-Onone"
+        "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
+        "ENABLE_TESTABILITY": "YES",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
       },
       "name": "Debug"
     },
@@ -374,6 +426,118 @@
       "productReference": "77EB3AD38D803EC3C3DF9309",
       "productType": "com.apple.product-type.bundle.ui-testing"
     },
+    "D9487C9F95F5E652377D1CE2": {
+      "isa": "PBXContainerItemProxy",
+      "containerPortal": "F6F4DA8D93E88A08220E03B7",
+      "proxyType": 1,
+      "remoteGlobalIDString": "0352A6A2FCE048894C87B37E",
+      "remoteInfo": "Pixora"
+    },
+    "870BED3FD6CE1C921216EFC9": {
+      "isa": "PBXTargetDependency",
+      "target": "0352A6A2FCE048894C87B37E",
+      "targetProxy": "D9487C9F95F5E652377D1CE2"
+    },
+    "783741B800262E73269F9141": {
+      "isa": "XCBuildConfiguration",
+      "buildSettings": {
+        "SDKROOT": "iphoneos",
+        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "SWIFT_VERSION": "5.0",
+        "CLANG_ENABLE_MODULES": "YES",
+        "TARGETED_DEVICE_FAMILY": "1",
+        "CODE_SIGN_STYLE": "Automatic",
+        "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.example.pixora.unittests",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Pixora.app/Pixora",
+        "BUNDLE_LOADER": "$(TEST_HOST)",
+        "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
+        "ENABLE_TESTABILITY": "YES",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
+      },
+      "name": "Debug"
+    },
+    "235D20077F18332C944C8EEE": {
+      "isa": "XCBuildConfiguration",
+      "buildSettings": {
+        "SDKROOT": "iphoneos",
+        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "SWIFT_VERSION": "5.0",
+        "CLANG_ENABLE_MODULES": "YES",
+        "TARGETED_DEVICE_FAMILY": "1",
+        "CODE_SIGN_STYLE": "Automatic",
+        "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.example.pixora.unittests",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Pixora.app/Pixora",
+        "BUNDLE_LOADER": "$(TEST_HOST)",
+        "SWIFT_OPTIMIZATION_LEVEL": "-O"
+      },
+      "name": "Release"
+    },
+    "A072B97D1CB00B6C3342B5B0": {
+      "isa": "XCConfigurationList",
+      "buildConfigurations": [
+        "783741B800262E73269F9141",
+        "235D20077F18332C944C8EEE"
+      ],
+      "defaultConfigurationIsVisible": 0,
+      "defaultConfigurationName": "Release"
+    },
+    "408505C814A89C7A9AF60555": {
+      "isa": "PBXBuildFile",
+      "fileRef": "B668D60D971639EE61C15278"
+    },
+    "15029F8E4FFE6BA053065E0F": {
+      "isa": "PBXBuildFile",
+      "fileRef": "1AE0283A17C1B92D2D6E832E"
+    },
+    "34FDFF3AEC49272788D58CEB": {
+      "isa": "PBXBuildFile",
+      "fileRef": "F1352008CDBF6BE18E67CAB5"
+    },
+    "8C28BD7E83EA237748DF87EB": {
+      "isa": "PBXSourcesBuildPhase",
+      "buildActionMask": 2147483647,
+      "files": [
+        "408505C814A89C7A9AF60555",
+        "15029F8E4FFE6BA053065E0F",
+        "34FDFF3AEC49272788D58CEB"
+      ],
+      "runOnlyForDeploymentPostprocessing": 0
+    },
+    "36C1F758B410F6CC823EB42D": {
+      "isa": "PBXFrameworksBuildPhase",
+      "buildActionMask": 2147483647,
+      "files": [],
+      "runOnlyForDeploymentPostprocessing": 0
+    },
+    "46092177F09245F6FDB844BF": {
+      "isa": "PBXResourcesBuildPhase",
+      "buildActionMask": 2147483647,
+      "files": [],
+      "runOnlyForDeploymentPostprocessing": 0
+    },
+    "C36510E965FB54108CBB3E54": {
+      "isa": "PBXNativeTarget",
+      "buildConfigurationList": "A072B97D1CB00B6C3342B5B0",
+      "buildPhases": [
+        "8C28BD7E83EA237748DF87EB",
+        "36C1F758B410F6CC823EB42D",
+        "46092177F09245F6FDB844BF"
+      ],
+      "buildRules": [],
+      "dependencies": [
+        "870BED3FD6CE1C921216EFC9"
+      ],
+      "name": "PixoraTests",
+      "productName": "PixoraTests",
+      "productReference": "D395CD88D9722089E4F2720D",
+      "productType": "com.apple.product-type.bundle.unit-test"
+    },
     "BFD315016DE16320F7E2120C": {
       "isa": "XCBuildConfiguration",
       "buildSettings": {
@@ -384,7 +548,9 @@
         "TARGETED_DEVICE_FAMILY": "1",
         "CODE_SIGN_STYLE": "Automatic",
         "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
-        "SWIFT_OPTIMIZATION_LEVEL": "-Onone"
+        "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
+        "ENABLE_TESTABILITY": "YES",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
       },
       "name": "Debug"
     },
@@ -422,6 +588,10 @@
           "C24B2138018A654E3D8BE775": {
             "CreatedOnToolsVersion": "26.3",
             "TestTargetID": "0352A6A2FCE048894C87B37E"
+          },
+          "C36510E965FB54108CBB3E54": {
+            "CreatedOnToolsVersion": "26.3",
+            "TestTargetID": "0352A6A2FCE048894C87B37E"
           }
         }
       },
@@ -438,7 +608,8 @@
       "projectRoot": "",
       "targets": [
         "0352A6A2FCE048894C87B37E",
-        "C24B2138018A654E3D8BE775"
+        "C24B2138018A654E3D8BE775",
+        "C36510E965FB54108CBB3E54"
       ]
     }
   },
