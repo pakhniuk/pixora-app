@@ -21,7 +21,7 @@ export async function chooseMacFolder(defaultLocation?: string) {
     'if (count of argv) > 0 then\n' +
     'return POSIX path of (choose folder with prompt promptText default location ((POSIX file (item 1 of argv)) as alias))\n' +
     'else\nreturn POSIX path of (choose folder with prompt promptText)\nend if\nend run';
-  return (await execute('osascript', ['-e', script, ...(defaultLocation ? [defaultLocation] : [])], { timeout: 300_000 })).stdout.trimEnd().replace(/\/$/, '');
+  return (await execute('/usr/bin/osascript', ['-e', script, ...(defaultLocation ? [defaultLocation] : [])], { timeout: 300_000 })).stdout.trimEnd().replace(/\/$/, '');
 }
 const macOS: Platform = { choose: () => chooseMacFolder(), trash: moveToMacTrash };
 class FolderError extends Error { constructor(public status: number, message: string) { super(message); } }
