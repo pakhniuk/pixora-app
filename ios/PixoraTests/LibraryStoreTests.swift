@@ -65,6 +65,95 @@ import XCTest
         XCTAssertEqual(merged.first?.reviewed, false)
     }
 
+    private func writePreviews(_ ids: [String]) throws {
+        for id in ids { try Data([0xFF]).write(to: directory.appendingPathComponent(id + ".jpg")) }
+    }
+
+    private func waitForAnalysis(_ store: LibraryStore) async {
+        for _ in 0..<500 where store.analyzing { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(store.analyzing)
+    }
+
+    private func storeWithTwoGroups() throws -> LibraryStore {
+        let store = makeStore()
+        store.groups = [makeGroup("one", ["a", "b"]), makeGroup("two", ["c", "d"])]
+        try writePreviews(["a", "b", "c", "d"])
+        return store
+    }
+
+    func testOneFailedGroupDoesNotStopTheQueue() async throws {
+        let store = try storeWithTwoGroups()
+        StubURLProtocol.handler = { ids in
+            ids.contains("a") ? StubURLProtocol.failure(502, "Bad gateway") : StubURLProtocol.success(bestShotID: "d")
+        }
+        store.analyze(backend: "https://stub.invalid")
+        await waitForAnalysis(store)
+        XCTAssertEqual(StubURLProtocol.requestCount, 2)
+        XCTAssertEqual(store.failureCount, 1)
+        XCTAssertNil(store.groups[0].ai)
+        XCTAssertEqual(store.groups[1].ai?.bestShotId, "d")
+        XCTAssertEqual(store.message?.contains("Bad gateway"), true)
+    }
+
+    func testAccessAndQuotaFailuresStopTheQueue() async throws {
+        for status in [401, 403, 429, 503] {
+            StubURLProtocol.requestCount = 0
+            let store = try storeWithTwoGroups()
+            StubURLProtocol.handler = { _ in StubURLProtocol.failure(status, "Stopped \(status)") }
+            store.analyze(backend: "https://stub.invalid")
+            await waitForAnalysis(store)
+            XCTAssertEqual(StubURLProtocol.requestCount, 1, "status \(status)")
+            XCTAssertEqual(store.failureCount, 1)
+            XCTAssertEqual(store.message, "Stopped \(status)")
+        }
+    }
+
+    func testServer413IsAPerGroupFailureWithAClearMessage() async throws {
+        let store = try storeWithTwoGroups()
+        StubURLProtocol.handler = { ids in
+            ids.contains("a") ? StubURLProtocol.failure(413, "Nope") : StubURLProtocol.success(bestShotID: "c")
+        }
+        store.analyze(backend: "https://stub.invalid")
+        await waitForAnalysis(store)
+        XCTAssertEqual(store.failureCount, 1)
+        XCTAssertEqual(store.groups[1].ai?.bestShotId, "c")
+        XCTAssertEqual(store.message?.contains(AIClient.tooLargeMessage), true)
+    }
+
+    func testOversizedGroupsAreNeverUploaded() async throws {
+        let client = AIClient(baseURL: URL(string: "https://stub.invalid")!, session: StubURLProtocol.session())
+        let shots = (0..<30).map { makeShot("s\($0)") }
+        for size in [1_600_000, 1_400_000] {  // One image over the limit, then the whole body over it.
+            do {
+                _ = try await client.compare(shots) { _ in Data(count: size) }
+                XCTFail("Expected a size failure")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, AIClient.tooLargeMessage)
+                XCTAssertEqual((error as? AIRequestFailure)?.stopsQueue, false)
+            }
+        }
+        XCTAssertEqual(StubURLProtocol.requestCount, 0)
+    }
+
+    func testScanNoticeSurvivesAnalysisStartAndFailure() async throws {
+        let store = try storeWithTwoGroups()
+        StubURLProtocol.handler = { _ in StubURLProtocol.failure(500, "Server broke") }
+        store.message = "2 photos were skipped"
+        store.analyze(backend: "https://stub.invalid", keepingMessage: true)
+        XCTAssertEqual(store.message, "2 photos were skipped")
+        await waitForAnalysis(store)
+        XCTAssertEqual(store.message?.hasPrefix("2 photos were skipped"), true)
+        XCTAssertEqual(store.message?.contains("Server broke"), true)
+    }
+
+    func testScanNoticeSurvivesAMissingServerAddress() {
+        let store = makeStore()
+        store.message = "2 photos were skipped"
+        store.analyze(backend: "", keepingMessage: true)
+        XCTAssertEqual(store.message?.hasPrefix("2 photos were skipped"), true)
+        XCTAssertEqual(store.message?.contains("HTTPS AI server"), true)
+    }
+
     func testSavedLonePhotoGroupIsNotPendingOrCurrent() {
         let store = makeStore()
         store.groups = [makeGroup("lone", ["x"]), makeGroup("pair", ["a", "b"])]
