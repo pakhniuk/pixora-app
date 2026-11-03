@@ -30,7 +30,7 @@ Open the local URL printed by Vite. Build for production with `npm run build` an
 3. Run or restart `npm run dev`.
 4. Leave **Automatically analyze with AI** enabled and choose a photo folder. AI compares each group automatically after local import finishes.
 
-The default vision model is `gpt-5-mini`; set `OPENAI_VISION_MODEL` to change it. The API key and selected model must be available to your OpenAI API project. API usage requires available quota/billing.
+The default vision model is `gpt-5.6-terra`; set `OPENAI_VISION_MODEL` to change it. The API key and selected model must be available to your OpenAI API project. API usage requires available quota/billing.
 
 AI compares resized previews of every photo in a similar group, considering focus, exposure, composition, and visible portrait details such as open eyes and expression. With automatic analysis enabled (the default), choosing a folder starts the queue after local grouping. This sends re-encoded JPEG previews (up to 1,024 px) to OpenAI; original files, names, and paths are not sent. The folder picker explains this before selection, and the preference can be disabled for local-only imports. Single photos are kept without API requests. For more than 12 photos, the server compares batches, then their winners. The current limit is 60 photos per group; larger groups are flagged for manual review. Requests set `store: false`; this does not override the provider's API data handling policies.
 

@@ -22,7 +22,7 @@ if (!token) {
     token = randomBytes(32).toString('hex'); await writeFile(tokenFile, token, { mode: 0o600, flag: 'wx' });
   }
 }
-const middleware = createMobileMiddleware({ apiKey: env.OPENAI_API_KEY || '', model: env.OPENAI_VISION_MODEL || 'gpt-5-mini', accessToken: token });
+const middleware = createMobileMiddleware({ apiKey: env.OPENAI_API_KEY || '', model: env.OPENAI_VISION_MODEL || 'gpt-5.6-terra', accessToken: token });
 const server = secure ? httpsServer({ cert: await readFile(env.PIXORA_TLS_CERT!), key: await readFile(env.PIXORA_TLS_KEY!) }, middleware) : httpServer(middleware);
 server.listen(port, host, () => {
   console.log(`Pixora mobile AI: ${secure ? 'https' : 'http'}://${host}:${port}`);
