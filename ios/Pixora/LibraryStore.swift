@@ -19,8 +19,8 @@ import Photos
     private let directory: URL
     private let session: URLSession
     private var stateURL: URL { directory.appendingPathComponent("library.json") }
-    var pendingGroups: [PhotoGroup] { groups.filter { !$0.reviewed } }
-    var current: PhotoGroup? { groups.first { $0.id == currentID && !$0.reviewed } }
+    var pendingGroups: [PhotoGroup] { groups.filter(\.needsReview) }
+    var current: PhotoGroup? { groups.first { $0.id == currentID && $0.needsReview } }
     init(directory: URL? = nil, session: URLSession = .shared) {
         self.directory =
             directory
@@ -147,27 +147,18 @@ import Photos
                 guard generation == scanID, !clusters.isEmpty else {
                     throw AppFailure.message("Photos could not be loaded. Your previous review is unchanged.")
                 }
-                let previous = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
-                groups = clusters.enumerated().map { index, shots in
-                    let id = stableID(shots.map(\.id).sorted().joined(separator: ":"))
-                    if let cached = previous[id], zip(cached.shots, shots).allSatisfy({ $0.modified == $1.modified }),
-                        cached.shots.count == shots.count
-                    {
-                        return cached
-                    }
-                    let best = shots.max(by: { $0.signature.sharpness < $1.signature.sharpness })!
-                    return PhotoGroup(
-                        id: id, title: shots.count > 1 ? "Similar photos \(index + 1)" : "One of a kind", shots: shots,
-                        bestID: best.id, kept: [best.id])
-                }
+                groups = PhotoGrouping.merge(clusters: clusters, previous: groups)
                 pending = nil
                 currentID = nil
                 save()
+                removeOrphanPreviews()
                 if skipped > 0 {
                     message =
                         "\(skipped) photos could not be downloaded and were skipped. Their originals were not changed."
+                } else if groups.isEmpty {
+                    message = "No similar photos were found, so there is nothing to review."
                 }
-                if automatic { analyze(backend: backend) }
+                if automatic && !pendingGroups.isEmpty { analyze(backend: backend) }
             } catch is CancellationError {} catch { message = error.localizedDescription }
         }
     }
@@ -260,7 +251,17 @@ import Photos
                 "The Photos change finished, but review progress could not be saved. Reopen the app to recover it."
         }
         let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
-        currentID = remaining.first(where: { !$0.reviewed })?.id
+        currentID = remaining.first(where: \.needsReview)?.id
+    }
+    /// Removes cached previews that no remaining group shows, such as lone photos after a scan.
+    private func removeOrphanPreviews() {
+        let referenced = Set(groups.flatMap(\.shots).map(\.id))
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "jpg" {
+            if !referenced.contains(file.deletingPathExtension().lastPathComponent) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
     }
     func recover() {
         guard let pending, let index = groups.firstIndex(where: { $0.id == pending.groupID }) else { return }
