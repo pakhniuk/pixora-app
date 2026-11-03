@@ -9,7 +9,8 @@ struct PhotoSignature: Codable {
     let sharpness: Double
     func matches(_ other: PhotoSignature) -> Bool {
         guard abs(log(aspect / other.aspect)) < 0.12,
-              (hash ^ other.hash).nonzeroBitCount <= 9 else { return false }
+            (hash ^ other.hash).nonzeroBitCount <= 9
+        else { return false }
         var difference = 0.0
         for index in colors.indices { difference += abs(colors[index] - other.colors[index]) }
         return difference / Double(colors.count) < 22
@@ -18,27 +19,43 @@ struct PhotoSignature: Codable {
         guard let cg = image.cgImage else { throw AppFailure.message("This photo could not be read.") }
         var pixels = [UInt8](repeating: 0, count: 128 * 128 * 4)
         let made = pixels.withUnsafeMutableBytes { bytes -> Bool in
-            guard let context = CGContext(data: bytes.baseAddress, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 512, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            context.setFillColor(UIColor.white.cgColor); context.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
-            context.draw(cg, in: CGRect(x: 0, y: 0, width: 128, height: 128)); return true
+            guard
+                let context = CGContext(
+                    data: bytes.baseAddress, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 512,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.setFillColor(UIColor.white.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: 128, height: 128))
+            return true
         }
         guard made else { throw AppFailure.message("This photo could not be compared.") }
         func light(_ x: Int, _ y: Int) -> Double {
             let i = (y * 128 + x) * 4
             return Double(pixels[i]) * 0.299 + Double(pixels[i + 1]) * 0.587 + Double(pixels[i + 2]) * 0.114
         }
-        var hash: UInt64 = 0, sharpness = 0.0
-        for y in 0..<8 { for x in 0..<8 {
-            if light(x * 14 + 7, y * 16 + 8) > light((x + 1) * 14 + 7, y * 16 + 8) { hash |= UInt64(1) << (y * 8 + x) }
-        } }
+        var hash: UInt64 = 0
+        var sharpness = 0.0
+        for y in 0..<8 {
+            for x in 0..<8 {
+                if light(x * 14 + 7, y * 16 + 8) > light((x + 1) * 14 + 7, y * 16 + 8) {
+                    hash |= UInt64(1) << (y * 8 + x)
+                }
+            }
+        }
         var colors: [Double] = []
-        for y in 0..<8 { for x in 0..<8 {
-            let i = ((y * 16 + 8) * 128 + x * 16 + 8) * 4
-            colors.append(contentsOf: pixels[i..<i+3].map(Double.init))
-        } }
-        for y in 1..<127 { for x in 1..<127 {
-            sharpness += abs(4 * light(x, y) - light(x-1, y) - light(x+1, y) - light(x, y-1) - light(x, y+1))
-        } }
+        for y in 0..<8 {
+            for x in 0..<8 {
+                let i = ((y * 16 + 8) * 128 + x * 16 + 8) * 4
+                colors.append(contentsOf: pixels[i..<i + 3].map(Double.init))
+            }
+        }
+        for y in 1..<127 {
+            for x in 1..<127 {
+                sharpness += abs(
+                    4 * light(x, y) - light(x - 1, y) - light(x + 1, y) - light(x, y - 1) - light(x, y + 1))
+            }
+        }
         return Self(hash: hash, colors: colors, aspect: Double(cg.width) / Double(cg.height), sharpness: sharpness)
     }
 }
@@ -74,9 +91,17 @@ struct PendingDeletion: Codable {
     let kept: Set<String>
     let removed: [String]
 }
-struct SavedLibrary: Codable { var groups: [PhotoGroup]; var pending: PendingDeletion? }
+struct SavedLibrary: Codable {
+    var groups: [PhotoGroup]
+    var pending: PendingDeletion?
+}
 enum AppFailure: LocalizedError {
     case message(String)
-    var errorDescription: String? { if case .message(let message) = self { return message }; return nil }
+    var errorDescription: String? {
+        if case .message(let message) = self { return message }
+        return nil
+    }
 }
-func stableID(_ value: String) -> String { SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined() }
+func stableID(_ value: String) -> String {
+    SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+}
