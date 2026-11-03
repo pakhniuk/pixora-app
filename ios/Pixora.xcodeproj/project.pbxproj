@@ -120,6 +120,12 @@
       "path": "PixoraUITests.xctest",
       "sourceTree": "BUILT_PRODUCTS_DIR"
     },
+    "B668D60D971639EE61C15278": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "CancellableRequestTests.swift",
+      "sourceTree": "<group>"
+    },
     "1AE0283A17C1B92D2D6E832E": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
@@ -135,6 +141,7 @@
     "94D2B8E0EDAC37B3B2B5C4A2": {
       "isa": "PBXGroup",
       "children": [
+        "B668D60D971639EE61C15278",
         "1AE0283A17C1B92D2D6E832E",
         "F1352008CDBF6BE18E67CAB5"
       ],
@@ -468,6 +475,10 @@
       "defaultConfigurationIsVisible": 0,
       "defaultConfigurationName": "Release"
     },
+    "408505C814A89C7A9AF60555": {
+      "isa": "PBXBuildFile",
+      "fileRef": "B668D60D971639EE61C15278"
+    },
     "15029F8E4FFE6BA053065E0F": {
       "isa": "PBXBuildFile",
       "fileRef": "1AE0283A17C1B92D2D6E832E"
@@ -480,6 +491,7 @@
       "isa": "PBXSourcesBuildPhase",
       "buildActionMask": 2147483647,
       "files": [
+        "408505C814A89C7A9AF60555",
         "15029F8E4FFE6BA053065E0F",
         "34FDFF3AEC49272788D58CEB"
       ],
