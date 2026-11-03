@@ -73,6 +73,8 @@ export default function Review({
   const [deletion, setDeletion] = useState<{ group: PhotoGroup; kept: string[] } | null>(null);
   const [reasonOpen, setReasonOpen] = useState(false);
   const completedDestination = useRef<string | null>(null);
+  // Runs on unmount only; the prop is a new function on every App render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => prepareDeletion(null), []);
   useEffect(() => {
     completedDestination.current = null;
@@ -82,6 +84,8 @@ export default function Review({
     setCompare(false);
     setConfirm(false);
     setReasonOpen(false);
+    // Reset only when the group or its Best shot changes, not on other updates to the group.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId, group?.bestShotId]);
   if (!group || (library.reviewed.includes(group.id) && !deletion))
     return <Navigate to={completedDestination.current || '/'} replace />;

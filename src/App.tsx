@@ -175,6 +175,8 @@ export default function App() {
         if (batchController.current === controller) batchController.current = null;
       });
     return () => controller.abort();
+    // Restart only when the folder or mode changes, not on each collection update the run makes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, importing, autoEnabled, firstGroupId]);
   useEffect(() => {
     if (!ready) return;
@@ -485,7 +487,7 @@ export default function App() {
     if ('webkitdirectory' in input) input.click();
     else photoInput.current?.click();
   }
-  function useDemo() {
+  function switchToDemo() {
     if (deletionInFlight.current || pendingDeletion()) return;
     importController.current?.abort();
     pauseAnalysis();
@@ -648,7 +650,7 @@ export default function App() {
                 groups={collection.groups}
                 folder={collection.folder}
                 chooseFolder={chooseFolder}
-                useDemo={useDemo}
+                switchToDemo={switchToDemo}
                 progress={progress}
                 cancelImport={cancelImport}
                 importError={importError}

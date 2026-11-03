@@ -33,7 +33,7 @@ export default function Home({
   groups,
   folder,
   chooseFolder,
-  useDemo,
+  switchToDemo,
   progress,
   cancelImport,
   importError,
@@ -48,14 +48,15 @@ export default function Home({
   groups: PhotoGroup[];
   folder: FolderInfo | null;
   chooseFolder: () => void;
-  useDemo: () => void;
+  switchToDemo: () => void;
   progress: ImportProgress | null;
   cancelImport: () => void;
   importError: string | null;
 }) {
   const [help, setHelp] = useState(false);
   const [queueLimit, setQueueLimit] = useState(20);
-  useEffect(() => setQueueLimit(20), [groups[0]?.id]);
+  const firstGroupId = groups[0]?.id;
+  useEffect(() => setQueueLimit(20), [firstGroupId]);
   const pending = groups.filter(group => !library.reviewed.includes(group.id));
   const next = pending[0];
   const total = pending.reduce(
@@ -103,7 +104,7 @@ export default function Home({
             {folder && (
               <button
                 className="text-button demo-switch"
-                onClick={useDemo}
+                onClick={switchToDemo}
                 disabled={Boolean(progress)}
               >
                 Use demo photos instead
@@ -217,19 +218,9 @@ export default function Home({
                   <strong>≈ {formatSize(total)}</strong>
                 </div>
                 <span className="summary-caption">
-                  {folder ? (
-                    <>
-                      After your review
-                      <br />
-                      and confirmation
-                    </>
-                  ) : (
-                    <>
-                      After your review
-                      <br />
-                      and confirmation
-                    </>
-                  )}
+                  After your review
+                  <br />
+                  and confirmation
                 </span>
               </section>
               <section className="next-section" aria-labelledby="up-next">
