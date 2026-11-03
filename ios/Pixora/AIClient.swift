@@ -2,6 +2,7 @@ import Foundation
 
 @MainActor struct AIClient {
     let baseURL: URL
+    var session: URLSession = .shared
     func compare(_ shots: [Shot], imageData: (Shot) throws -> Data) async throws -> AIReview {
         guard (2...60).contains(shots.count) else {
             throw AppFailure.message("AI supports 2–60 photos per group. You can review this group manually.")
@@ -18,7 +19,7 @@ import Foundation
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["photos": photos])
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let body = try? JSONSerialization.jsonObject(with: data) as? [String: String]
             throw AppFailure.message(body?["error"] ?? "The AI server is unavailable. Your picks have not changed.")

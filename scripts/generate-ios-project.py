@@ -21,6 +21,7 @@ def configs(name, settings):
     for mode in ['Debug', 'Release']:
         values = dict(settings)
         values.update({'SWIFT_OPTIMIZATION_LEVEL': '-Onone' if mode == 'Debug' else '-O'})
+        if mode == 'Debug': values.update({'ENABLE_TESTABILITY': 'YES', 'SWIFT_ACTIVE_COMPILATION_CONDITIONS': 'DEBUG'})
         ids.append(obj(name + mode, {'isa': 'XCBuildConfiguration', 'buildSettings': values, 'name': mode}))
     return obj(name + 'ConfigList', {'isa': 'XCConfigurationList', 'buildConfigurations': ids, 'defaultConfigurationIsVisible': 0, 'defaultConfigurationName': 'Release'})
 swift = sorted((root / 'Pixora').glob('*.swift'))
@@ -33,8 +34,12 @@ test_file = file('TestSwift', 'PixoraUITests.swift', 'sourcecode.swift')
 test_group = group('Tests', [test_file], 'PixoraUITests')
 app_product = file('AppProduct', 'Pixora.app', 'wrapper.application', 'BUILT_PRODUCTS_DIR')
 test_product = file('TestProduct', 'PixoraUITests.xctest', 'wrapper.cfbundle', 'BUILT_PRODUCTS_DIR')
-products = group('Products', [app_product, test_product])
-main = group('Main', [app_group, test_group, products])
+unit_swift = sorted((root / 'PixoraTests').glob('*.swift'))
+unit_sources = [file('Unit' + p.name, p.name, 'sourcecode.swift') for p in unit_swift]
+unit_group = group('UnitTests', unit_sources, 'PixoraTests')
+unit_product = file('UnitProduct', 'PixoraTests.xctest', 'wrapper.cfbundle', 'BUILT_PRODUCTS_DIR')
+products = group('Products', [app_product, test_product, unit_product])
+main = group('Main', [app_group, test_group, unit_group, products])
 base = {'SDKROOT': 'iphoneos', 'IPHONEOS_DEPLOYMENT_TARGET': '17.0', 'SWIFT_VERSION': '5.0', 'CLANG_ENABLE_MODULES': 'YES', 'TARGETED_DEVICE_FAMILY': '1', 'CODE_SIGN_STYLE': 'Automatic', 'ENABLE_USER_SCRIPT_SANDBOXING': 'YES'}
 app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor')
 app = obj('AppTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('App', app_settings), 'buildPhases': [phase('AppSources', 'PBXSourcesBuildPhase', [build('Source'+p.name, r) for p, r in zip(swift, sources)]), phase('Frameworks', 'PBXFrameworksBuildPhase', []), phase('Resources', 'PBXResourcesBuildPhase', [build('Resource'+r, r) for r in [assets]+demo])], 'buildRules': [], 'dependencies': [], 'name': 'Pixora', 'productName': 'Pixora', 'productReference': app_product, 'productType': 'com.apple.product-type.application'})
@@ -43,7 +48,11 @@ proxy = obj('Proxy', {'isa': 'PBXContainerItemProxy', 'containerPortal': project
 dependency = obj('TestDependency', {'isa': 'PBXTargetDependency', 'target': app, 'targetProxy': proxy})
 test_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora.uitests', PRODUCT_NAME='$(TARGET_NAME)', GENERATE_INFOPLIST_FILE='YES', TEST_TARGET_NAME='Pixora')
 tests = obj('TestTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('Tests', test_settings), 'buildPhases': [phase('TestSources', 'PBXSourcesBuildPhase', [build('TestBuild', test_file)]), phase('TestFrameworks', 'PBXFrameworksBuildPhase', []), phase('TestResources', 'PBXResourcesBuildPhase', [])], 'buildRules': [], 'dependencies': [dependency], 'name': 'PixoraUITests', 'productName': 'PixoraUITests', 'productReference': test_product, 'productType': 'com.apple.product-type.bundle.ui-testing'})
-obj('Project', {'isa': 'PBXProject', 'attributes': {'LastUpgradeCheck': '2630', 'TargetAttributes': {app: {'CreatedOnToolsVersion': '26.3'}, tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}}}, 'buildConfigurationList': configs('Project', base), 'compatibilityVersion': 'Xcode 14.0', 'developmentRegion': 'en', 'knownRegions': ['en', 'Base'], 'mainGroup': main, 'productRefGroup': products, 'projectDirPath': '', 'projectRoot': '', 'targets': [app, tests]})
+unit_proxy = obj('UnitProxy', {'isa': 'PBXContainerItemProxy', 'containerPortal': project_id, 'proxyType': 1, 'remoteGlobalIDString': app, 'remoteInfo': 'Pixora'})
+unit_dependency = obj('UnitDependency', {'isa': 'PBXTargetDependency', 'target': app, 'targetProxy': unit_proxy})
+unit_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora.unittests', PRODUCT_NAME='$(TARGET_NAME)', GENERATE_INFOPLIST_FILE='YES', TEST_HOST='$(BUILT_PRODUCTS_DIR)/Pixora.app/Pixora', BUNDLE_LOADER='$(TEST_HOST)')
+unit_tests = obj('UnitTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('UnitConfig', unit_settings), 'buildPhases': [phase('UnitSources', 'PBXSourcesBuildPhase', [build('UnitBuild' + p.name, r) for p, r in zip(unit_swift, unit_sources)]), phase('UnitFrameworks', 'PBXFrameworksBuildPhase', []), phase('UnitResources', 'PBXResourcesBuildPhase', [])], 'buildRules': [], 'dependencies': [unit_dependency], 'name': 'PixoraTests', 'productName': 'PixoraTests', 'productReference': unit_product, 'productType': 'com.apple.product-type.bundle.unit-test'})
+obj('Project', {'isa': 'PBXProject', 'attributes': {'LastUpgradeCheck': '2630', 'TargetAttributes': {app: {'CreatedOnToolsVersion': '26.3'}, tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}, unit_tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}}}, 'buildConfigurationList': configs('Project', base), 'compatibilityVersion': 'Xcode 14.0', 'developmentRegion': 'en', 'knownRegions': ['en', 'Base'], 'mainGroup': main, 'productRefGroup': products, 'projectDirPath': '', 'projectRoot': '', 'targets': [app, tests, unit_tests]})
 project = root / 'Pixora.xcodeproj'; project.mkdir(exist_ok=True)
 # Xcode accepts the JSON property-list representation without requiring XcodeGen.
 (project / 'project.pbxproj').write_text(json.dumps({'archiveVersion': '1', 'classes': {}, 'objectVersion': '56', 'objects': objects, 'rootObject': project_id}, indent=2) + '\n')
@@ -52,7 +61,7 @@ def ref(target, name, product): return f'<BuildableReference BuildableIdentifier
 (schemes / 'Pixora.xcscheme').write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="2630" version="1.3">
 <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">{ref(app, 'Pixora', 'Pixora.app')}</BuildActionEntry></BuildActionEntries></BuildAction>
-<TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables><TestableReference skipped="NO">{ref(tests, 'PixoraUITests', 'PixoraUITests.xctest')}</TestableReference></Testables></TestAction>
+<TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables><TestableReference skipped="NO">{ref(unit_tests, 'PixoraTests', 'PixoraTests.xctest')}</TestableReference><TestableReference skipped="NO">{ref(tests, 'PixoraUITests', 'PixoraUITests.xctest')}</TestableReference></Testables></TestAction>
 <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"><BuildableProductRunnable runnableDebuggingMode="0">{ref(app, 'Pixora', 'Pixora.app')}</BuildableProductRunnable></LaunchAction>
 <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"><BuildableProductRunnable runnableDebuggingMode="0">{ref(app, 'Pixora', 'Pixora.app')}</BuildableProductRunnable></ProfileAction>
 <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>

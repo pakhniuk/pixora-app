@@ -17,14 +17,18 @@ import Photos
     private var generation = UUID()
     private var analysisRun = UUID()
     private let directory: URL
+    private let session: URLSession
     private var stateURL: URL { directory.appendingPathComponent("library.json") }
     var pendingGroups: [PhotoGroup] { groups.filter { !$0.reviewed } }
     var current: PhotoGroup? { groups.first { $0.id == currentID && !$0.reviewed } }
-    init() {
-        directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    init(directory: URL? = nil, session: URLSession = .shared) {
+        self.directory =
+            directory
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Pixora", isDirectory: true)
+        self.session = session
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
             if let data = try? Data(contentsOf: stateURL) {
                 let saved = try JSONDecoder().decode(SavedLibrary.self, from: data)
                 groups = saved.groups
@@ -200,7 +204,7 @@ import Photos
                 guard let group = groups.first(where: { $0.id == id && !$0.reviewed }) else { continue }
                 activity = "AI is comparing \(group.title)"
                 do {
-                    let result = try await AIClient(baseURL: url).compare(group.shots, imageData: data)
+                    let result = try await AIClient(baseURL: url, session: session).compare(group.shots, imageData: data)
                     try Task.checkCancellation()
                     guard generation == run, analysisRun == taskID,
                         let index = groups.firstIndex(where: { $0.id == id && !$0.reviewed })
