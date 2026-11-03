@@ -84,6 +84,7 @@ import Photos
         pause()
         generation = UUID()
         currentID = nil
+        failureCount = 0
         groups = [("By the lake", "lake"), ("Evening walk", "forest"), ("Mountain weekend", "mountain")].enumerated()
             .map { index, pair in
                 let signature = try! PhotoSignature.make(
@@ -114,6 +115,7 @@ import Photos
         pause()
         scanning = true
         message = nil
+        failureCount = 0
         let scanID = UUID()
         generation = scanID
         scanTask = Task {

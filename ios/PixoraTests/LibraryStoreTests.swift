@@ -175,8 +175,10 @@ import XCTest
     func testDemoReplacesProgressWhenNoJournalIsPending() {
         let store = makeStore()
         store.groups = [makeGroup("real", ["a", "b"])]
+        store.failureCount = 2
         XCTAssertTrue(store.hasRealProgress)
         store.demo()
+        XCTAssertEqual(store.failureCount, 0)
         XCTAssertFalse(store.hasRealProgress)
         XCTAssertEqual(store.groups.count, 3)
     }
