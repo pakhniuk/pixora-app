@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import { createMobileMiddleware } from '../server/mobile-api';
 
 test('mobile API requires its separate access token and never returns the OpenAI key', async () => {
@@ -20,5 +20,11 @@ test('mobile API requires its separate access token and never returns the OpenAI
     expect(body).not.toContain(upstreamKey); expect(body).not.toContain(accessToken);
     const folders = await fetch(url.replace('/api/ai/status', '/api/folders/open'), { headers: { Authorization: `Bearer ${accessToken}` } });
     expect(folders.status).toBe(404);
+    // The phone reaches this service by its network name, so token auth, not loopback, protects it.
+    const remoteStatus = (authorization: string) => new Promise<number>((resolve, reject) => {
+      get({ host: '127.0.0.1', port: address.port, path: '/api/ai/status', headers: { Host: 'pixora.example', Authorization: authorization } }, incoming => { incoming.resume(); resolve(incoming.statusCode!); }).on('error', reject);
+    });
+    expect(await remoteStatus(`Bearer ${accessToken}`)).toBe(200);
+    expect(await remoteStatus('Bearer wrong-token')).toBe(401);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });

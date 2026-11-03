@@ -6,6 +6,7 @@ import { lstat, realpath, readdir, readFile, mkdir, writeFile, rename } from 'no
 import { basename, dirname, join, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { isLocalAppRequest } from './local-request.ts';
 
 const execute = promisify(execFile);
 export type FileProof = { id: string; relativePath: string; sha256: string };
@@ -107,9 +108,8 @@ export function createFolderMiddleware(platform: Platform | null = process.platf
     if (!path.startsWith('/api/folders/')) { next(); return; }
     const send = (status: number, body: unknown) => { response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); response.end(JSON.stringify(body)); };
     try {
-      const host = request.headers.host || '';
       // This bridge only runs on the user's loopback server, never a remote deployment.
-      if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host) || (request.headers.origin && new URL(request.headers.origin).host !== host) || request.headers['sec-fetch-site'] === 'cross-site') throw new FolderError(403, 'Only the local Pixora app can access folders.');
+      if (!isLocalAppRequest(request)) throw new FolderError(403, 'Only the local Pixora app can access folders.');
       if (path === '/api/folders/status' && request.method === 'GET') { send(200, { available: Boolean(platform), destination: 'Trash' }); return; }
       await loaded;
       if (loadFailed) throw new FolderError(500, 'Saved folder access could not be read. Check local app storage permissions.');

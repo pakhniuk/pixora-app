@@ -5,7 +5,7 @@ import { createAiMiddleware } from './ai.ts';
 export function createMobileMiddleware(settings: { apiKey: string; model: string; accessToken: string; fetcher?: typeof fetch }) {
   if (settings.accessToken.length < 24) throw new Error('Use a server access token of at least 24 characters.');
   const expected = Buffer.from(`Bearer ${settings.accessToken}`);
-  const ai = createAiMiddleware(settings);
+  const ai = createAiMiddleware(settings, { allowRemoteHosts: true });
   return (request: IncomingMessage, response: ServerResponse) => {
     const supplied = Buffer.from(request.headers.authorization || '');
     response.setHeader('Cache-Control', 'no-store');

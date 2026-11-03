@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -162,5 +162,34 @@ test('server sends vision inputs with a private key, validates model IDs, and co
     expect((await request.post(`${url}/api/ai/best-shot`, { data: { photos: [{ id: 'url', image: 'https://example.com/photo.jpg' }, photos[0]] } })).status()).toBe(400);
     expect((await request.post(`${url}/api/ai/best-shot`, { headers: { Origin: 'https://another-site.example' }, data: { photos: photos.slice(0, 2) } })).status()).toBe(403);
     expect(calls).toBe(before);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test('AI route accepts only same-origin requests addressed to the loopback server', async () => {
+  let calls = 0;
+  const fetcher: typeof fetch = async () => { calls++; return new Response('{}', { status: 500 }); };
+  const middleware = createAiMiddleware({ apiKey: 'server-test-key', model: 'test-model', fetcher });
+  const server = createServer((req, res) => { void middleware(req, res, () => { res.writeHead(404); res.end(); }); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const local = `127.0.0.1:${port}`;
+  const send = (method: string, path: string, headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
+    const outgoing = httpRequest({ host: '127.0.0.1', port, method, path, headers }, incoming => { incoming.resume(); resolve(incoming.statusCode!); });
+    outgoing.on('error', reject);
+    outgoing.end(method === 'POST' ? JSON.stringify({ photos: [] }) : undefined);
+  });
+  const post = (headers: Record<string, string>) => send('POST', '/api/ai/best-shot', { 'Content-Type': 'application/json', ...headers });
+  try {
+    expect(await send('GET', '/api/ai/status', { Host: local })).toBe(200);
+    expect(await send('GET', '/api/ai/status', { Host: `localhost:${port}` })).toBe(200);
+    expect(await send('GET', '/api/ai/status', { Host: local, Origin: `http://${local}` })).toBe(200);
+    expect(await send('GET', '/api/ai/status', { Host: 'photos.example' })).toBe(403);
+    expect(await send('GET', '/api/ai/status', { Host: `192.168.1.20:${port}` })).toBe(403);
+    expect(await post({ Host: 'attacker.example', Origin: 'http://attacker.example' })).toBe(403);
+    expect(await post({ Host: local, Origin: 'https://attacker.example' })).toBe(403);
+    expect(await post({ Host: local, Origin: 'null' })).toBe(403);
+    expect(await post({ Host: local, 'Sec-Fetch-Site': 'cross-site' })).toBe(403);
+    expect(await post({ Host: local })).toBe(400);
+    expect(calls).toBe(0);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });

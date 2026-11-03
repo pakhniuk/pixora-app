@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { isLocalAppRequest } from './local-request.ts';
 
 type PhotoInput = { id: string; image: string };
 export type AiResult = { bestShotId: string; reason: string; confidence: 'high' | 'medium' | 'low'; model: string; analyzedAt: string };
@@ -101,10 +102,12 @@ export async function analyzePhotos(photos: PhotoInput[], settings: Settings, si
   return { ...result, model: settings.model, analyzedAt: new Date().toISOString() };
 }
 
-export function createAiMiddleware(settings: Settings) {
+// allowRemoteHosts is only for the mobile service, which authenticates every request with its own token first.
+export function createAiMiddleware(settings: Settings, { allowRemoteHosts = false } = {}) {
   return async (request: IncomingMessage, response: ServerResponse, next: () => void) => {
     const path = request.url?.split('?')[0];
     if (path !== '/api/ai/status' && path !== '/api/ai/best-shot') { next(); return; }
+    if (!allowRemoteHosts && !isLocalAppRequest(request)) { json(response, 403, { error: 'Only the local Pixora app can use AI.' }); return; }
     const origin = request.headers.origin;
     if (origin) {
       try { if (new URL(origin).host !== request.headers.host) { json(response, 403, { error: 'Only requests from this app are accepted.' }); return; } }
