@@ -92,6 +92,12 @@ enum PhotoGrouping {
     /// Turns scan clusters into review groups. Photos with no similar match are left out.
     static func merge(clusters: [[Shot]], previous: [PhotoGroup]) -> [PhotoGroup] {
         let known = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // A finished group keeps its original ID after its extras are deleted, so
+        // its surviving photos must be recognised one by one on the next scan.
+        var reviewed: [String: PhotoGroup] = [:]
+        for group in previous where group.reviewed {
+            for shot in group.shots { reviewed[shot.id] = group }
+        }
         return clusters.filter { $0.count > 1 }.enumerated().map { index, shots in
             let id = stableID(shots.map(\.id).sorted().joined(separator: ":"))
             if let cached = known[id], zip(cached.shots, shots).allSatisfy({ $0.modified == $1.modified }),
@@ -100,6 +106,16 @@ enum PhotoGrouping {
                 return cached
             }
             let best = shots.max(by: { $0.signature.sharpness < $1.signature.sharpness })!
+            let unchangedAndReviewed = shots.allSatisfy { shot in
+                reviewed[shot.id]?.shots.first(where: { $0.id == shot.id })?.modified == shot.modified
+            }
+            if unchangedAndReviewed, let prior = shots.first.flatMap({ reviewed[$0.id] }) {
+                let ids = Set(shots.map(\.id))
+                let keepsBest = ids.contains(prior.bestID)
+                return PhotoGroup(
+                    id: id, title: prior.title, shots: shots, bestID: keepsBest ? prior.bestID : best.id, kept: ids,
+                    reviewed: true, manuallyEdited: prior.manuallyEdited, ai: keepsBest ? prior.ai : nil)
+            }
             return PhotoGroup(id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: best.id, kept: [best.id])
         }
     }
