@@ -1,7 +1,7 @@
 import Foundation
 
 /// A failed comparison. Only access and quota problems stop the whole queue,
-/// matching the web app, because every remaining group would fail the same way.
+/// because every remaining group would fail the same way. The web app stops on 429 and 503.
 struct AIRequestFailure: LocalizedError {
     let status: Int?
     let message: String

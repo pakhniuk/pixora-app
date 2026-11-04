@@ -280,12 +280,12 @@ import Photos
         groups[index].kept = kept
         groups[index].reviewed = true
         pending = nil
+        let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
+        currentID = remaining.first(where: \.needsReview)?.id
         do { try await persist() } catch {
             message =
                 "The Photos change finished, but review progress could not be saved. Reopen the app to recover it."
         }
-        let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
-        currentID = remaining.first(where: \.needsReview)?.id
     }
     /// The folder holds re-creatable previews, and review state that only makes sense with them.
     /// The flag can be lost when a folder is restored or moved, so it is set on every launch.
