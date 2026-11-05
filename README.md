@@ -18,6 +18,10 @@ The screenshots show demo mode with the bundled sample photos.
 - **Confirmed deletion (macOS only):** on the local app, the extras you confirm move to macOS Trash after their contents are verified. On other platforms, Pixora saves your picks and leaves the files alone.
 - **iPhone prototype:** a native app that uses Photos access and the same AI endpoints. See [`ios/README.md`](ios/README.md).
 
+## AI-assisted development
+
+Developed with assistance from Claude Code. Commit co-author trailers identify AI-assisted work; they do not measure the share of code written by a person or an AI tool.
+
 ## Stack
 
 - React 19, React Router 7, TypeScript and Vite 7
@@ -76,7 +80,7 @@ CI runs lint, build and the Playwright suite without the `@native` tests, on Ubu
 
 ## Known limits
 
-- **Live OpenAI behavior is not covered by automated tests.** The test suite mocks every AI response, and `gpt-5.6-terra` has not been exercised against the live API.
+- **Live OpenAI behavior is not covered by automated tests.** The test suite mocks every AI response. A live request on November 5, 2026 reached OpenAI but was rejected for API credentials or model access, so a successful live comparison remains unverified. See [`docs/live-ai-check.md`](docs/live-ai-check.md).
 - Automated tests run only in Chromium with iPhone 13 emulation and some desktop-sized checks. Safari, WebKit and Firefox are not tested.
 - The two `@native` tests do not run in CI, so the real macOS picker and Trash are not covered there.
 - Moving files to Trash needs macOS with `/usr/bin/trash`.
