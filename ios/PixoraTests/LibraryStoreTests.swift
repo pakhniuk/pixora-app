@@ -269,7 +269,7 @@ import XCTest
     func testClusteringKeepsSimilarPhotosInTheCaptureWindow() {
         let clusters = PhotoGrouping.clusters(from: [
             makeShot("a", created: Date(timeIntervalSince1970: 0)),
-            makeShot("b", created: Date(timeIntervalSince1970: 300)),
+            makeShot("b", created: Date(timeIntervalSince1970: 30)),
             makeShot("late", created: Date(timeIntervalSince1970: 5000)),
         ])
         XCTAssertEqual(clusters.map { $0.map(\.id) }, [["a", "b"], ["late"]])

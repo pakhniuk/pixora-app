@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 /// Writes the saved library on a background queue. Rapid saves are coalesced so only
@@ -70,7 +71,9 @@ final class PreviewStore: @unchecked Sendable {
 
     func image(for shot: Shot) async -> UIImage {
         if let cached = cachedImage(for: shot) { return cached }
-        guard let data = try? data(for: shot), let image = UIImage(data: data) else {
+        var bytes = try? data(for: shot)
+        if bytes == nil { bytes = await refetch(shot) }
+        guard let bytes, let image = UIImage(data: bytes) else {
             return UIImage(systemName: "photo")!
         }
         let prepared = image.preparingForDisplay() ?? image
@@ -79,15 +82,21 @@ final class PreviewStore: @unchecked Sendable {
         return prepared
     }
 
-    /// Saves a scanned preview and returns the signature used to compare it.
-    func cachePreview(_ image: UIImage, id: String) async throws -> PhotoSignature {
-        guard let jpeg = image.jpegData(compressionQuality: 0.85) else {
-            throw AppFailure.message("Could not cache a preview.")
-        }
-        try jpeg.write(
-            to: directory.appendingPathComponent(id + ".jpg"),
+    /// Reads a preview from Photos again when its cached copy was removed, for example
+    /// when a looser similarity level brings a lone photo into a group.
+    private func refetch(_ shot: Shot) async -> Data? {
+        // Never prompt for access just to show a thumbnail; only a scan asks.
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited, shot.demoImage == nil,
+            let identifier = shot.assetIdentifier,
+            let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject,
+            asset.modificationDate == shot.modified,
+            let image = try? await PhotoLibrary.preview(asset), let jpeg = image.jpegData(compressionQuality: 0.85)
+        else { return nil }
+        try? jpeg.write(
+            to: directory.appendingPathComponent(shot.id + ".jpg"),
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        return try PhotoSignature.make(image)
+        return jpeg
     }
 
     func remove(id: String) {
