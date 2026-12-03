@@ -30,11 +30,17 @@ struct PrimaryButton: ButtonStyle {
 }
 struct RootView: View {
     @EnvironmentObject private var store: LibraryStore
-    @AppStorage("automaticAI") private var automatic = true
+    // Off until the person agrees: photos must not reach a third-party AI without consent
+    // (App Store guideline 5.1.2(i)). A new key, so devices that saved the old default start off too.
+    @AppStorage("automaticAIConsented") private var automatic = false
+    @AppStorage("similarityLevel") private var level = SimilarityLevel.standard
     @AppStorage("backendURL") private var backend = RootView.defaultBackend
     @State private var settings = false
     @State private var serverToken = ""
     @State private var demoConfirmation = false
+    @State private var calibrating = false
+    @State private var choosingBest = false
+    @State private var clearConfirmation = false
     static var defaultBackend: String {
         #if targetEnvironment(simulator)
             return "http://localhost:5173"
@@ -73,11 +79,11 @@ struct RootView: View {
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     Label("Your photos, your space", systemImage: "photo.on.rectangle.angled").font(.headline)
-                    Text("Sort your most recent 1,000 accessible photos. Limited Photos access is supported.").font(
+                    Text("Sort all the photos you let Pixora see. Limited Photos access is supported.").font(
                         .subheadline
                     ).foregroundStyle(.secondary)
                     Button {
-                        store.scan(automatic: automatic, backend: backend)
+                        store.scan(automatic: automatic, backend: backend, level: level)
                     } label: {
                         Label(
                             store.groups.isEmpty ? "Choose Photos" : "Scan Photos again",
@@ -95,11 +101,20 @@ struct RootView: View {
                                 .first?.windows.first,
                                 let controller = window.rootViewController
                             {
-                                PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller)
+                                // Scan again once the selection changes, so new photos show up without
+                                // a second tap.
+                                PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller) { _ in
+                                    Task { @MainActor in
+                                        store.scan(automatic: automatic, backend: backend, level: level)
+                                    }
+                                }
                             }
                         }.font(.subheadline)
                     }
                 }.padding(20).background(Color.soft, in: RoundedRectangle(cornerRadius: 22))
+                if let summary = store.lastScan, !store.scanning {
+                    Text(summary.text).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("last-scan")
+                }
                 if let activity = store.activity {
                     HStack {
                         ProgressView()
@@ -111,7 +126,9 @@ struct RootView: View {
                     }.padding().background(Color.soft, in: RoundedRectangle(cornerRadius: 16))
                 }
                 if !store.scanning {
-                    if store.groups.isEmpty {
+                    if store.groups.isEmpty && !store.scanned.isEmpty {
+                        ScannedPhotosView(shots: store.scanned, level: level)
+                    } else if store.groups.isEmpty {
                         Text("Keep the best.\nLet the rest go.").font(.system(size: 40, weight: .medium)).tracking(-1.5)
                         Text("One moment. A few similar shots.\nKeep your favorites and clear the extras.")
                             .foregroundStyle(.secondary)
@@ -193,13 +210,30 @@ struct RootView: View {
                         "Use a server running Pixora’s /api/ai endpoints. Your OpenAI secret belongs on that server, never in the iPhone app. The simulator can use http://localhost:5173."
                     ).font(.caption)
                 }
+                Section("Group photos that are") {
+                    Picker("Similarity", selection: $level) {
+                        ForEach(SimilarityLevel.allCases) { Text($0.title).tag($0) }
+                    }.pickerStyle(.inline).labelsHidden().accessibilityIdentifier("similarity-level")
+                    Text(level.detail).font(.caption)
+                }
+                .onChange(of: level) { _, value in store.regroup(level: value) }
+                Section("Calibration") {
+                    Button("Label photo pairs") { calibrating = true }.disabled(store.scanned.isEmpty)
+                    Button("Choose the better photo") { choosingBest = true }.disabled(store.groups.isEmpty)
+                    Text(
+                        "Tell Pixora how alike some neighbouring photos are and which one you would keep. Your answers stay on this iPhone and are used to tune the similarity levels."
+                    ).font(.caption)
+                }
                 Section("Your library") {
                     Text(
-                        "The initial scan covers the most recent 1,000 images you allow the app to access. iCloud photos may need downloading."
+                        "Scans cover every image you allow Pixora to access. Photos analysed before are reused, so later scans only read new or edited ones. iCloud photos may need downloading."
                     )
                     Text(
                         "Only resized previews and review choices are cached on your device. Removing extras uses Apple Photos and its system confirmation. Deleted photos can be recovered in Recently Deleted."
                     )
+                    Button("Clear scanned photos", role: .destructive) { clearConfirmation = true }
+                        .disabled(store.scanning || store.deleting || (store.scanned.isEmpty && store.groups.isEmpty))
+                        .accessibilityIdentifier("clear-scan")
                     Button("Open iPhone Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
@@ -218,6 +252,20 @@ struct RootView: View {
                             .font(.caption)
                     }
                 }
+            }
+            .fullScreenCover(isPresented: $choosingBest) {
+                BestShotView(directory: store.dataDirectory).environmentObject(store)
+            }
+            .fullScreenCover(isPresented: $calibrating) {
+                CalibrationView(directory: store.dataDirectory).environmentObject(store)
+            }
+            .alert("Clear scanned photos?", isPresented: $clearConfirmation) {
+                Button("Clear", role: .destructive) { store.clearScan() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    "Pixora forgets its scan and your unfinished groups. Your photos are not changed or deleted. The next scan analyses every photo again."
+                )
             }
             .alert("Replace your review with demo photos?", isPresented: $demoConfirmation) {
                 Button("Replace", role: .destructive) {
@@ -238,6 +286,32 @@ struct RootView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Shown when a scan found no similar photos, so it is clear which photos were checked.
+struct ScannedPhotosView: View {
+    let shots: [Shot]
+    let level: SimilarityLevel
+    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 6)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("No similar photos yet").font(.title2.weight(.medium))
+            Text(
+                "Pixora checked these \(shots.count) photos at the “\(level.title)” level and found no two alike. Try a looser level in Settings, or take a few shots of the same moment."
+            ).font(.subheadline).foregroundStyle(.secondary)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(shots.sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }) { shot in
+                    PreviewImage(shot: shot, contentMode: .fill)
+                        .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                        .clipped().clipShape(RoundedRectangle(cornerRadius: 10))
+                        .accessibilityLabel(
+                            shot.created.map { "Photo taken \($0.formatted(date: .abbreviated, time: .shortened))" }
+                                ?? "Photo")
+                }
+            }.accessibilityIdentifier("scanned-photos")
         }
     }
 }

@@ -67,6 +67,8 @@ struct Shot: Codable, Identifiable, Sendable {
     let modified: Date?
     let signature: PhotoSignature
     let demoImage: String?
+    /// Vision feature print, burst, place and quality signals. Nil for demo photos and old scans.
+    var features: ShotFeatures? = nil
 }
 struct AIReview: Codable, Sendable {
     let bestShotId: String
@@ -84,33 +86,22 @@ struct PhotoGroup: Codable, Identifiable, Sendable {
     var reviewed = false
     var manuallyEdited = false
     var ai: AIReview?
+    /// Why the on-device pick won, and how sure it is. Nil for groups saved before this existed.
+    var localConfidence: BestShot.Confidence? = nil
+    var localReasons: [String]? = nil
     var isDemo: Bool { shots.first?.demoImage != nil }
     /// A lone photo has nothing to compare, so it never joins the review queue.
     var needsReview: Bool { !reviewed && shots.count > 1 }
 }
 enum PhotoGrouping {
     /// Clusters and merges a finished scan away from the main actor.
-    static func build(from shots: [Shot], previous: [PhotoGroup]) async -> [PhotoGroup] {
-        merge(clusters: clusters(from: shots), previous: previous)
+    static func build(from shots: [Shot], previous: [PhotoGroup], level: SimilarityLevel = .standard) async
+        -> [PhotoGroup]
+    {
+        merge(clusters: clusters(from: shots, level: level), previous: previous)
     }
-    /// Adds each photo to the first cluster it matches, within a 10-minute capture window.
-    static func clusters(from shots: [Shot]) -> [[Shot]] {
-        var clusters: [[Shot]] = []
-        for shot in shots {
-            let match = clusters.firstIndex { cluster in
-                cluster.allSatisfy { other in
-                    let closeInTime =
-                        abs((shot.created ?? .distantPast).timeIntervalSince(other.created ?? .distantPast)) < 600
-                    return closeInTime && shot.signature.matches(other.signature)
-                }
-            }
-            if let match {
-                clusters[match].append(shot)
-            } else {
-                clusters.append([shot])
-            }
-        }
-        return clusters
+    static func clusters(from shots: [Shot], level: SimilarityLevel = .standard) -> [[Shot]] {
+        SimilarityEngine.clusters(from: shots, level: level)
     }
     /// Turns scan clusters into review groups. Photos with no similar match are left out.
     static func merge(clusters: [[Shot]], previous: [PhotoGroup]) -> [PhotoGroup] {
@@ -128,7 +119,7 @@ enum PhotoGrouping {
             {
                 return cached
             }
-            let best = shots.max(by: { $0.signature.sharpness < $1.signature.sharpness })!
+            let pick = BestShot.choose(shots)
             let unchangedAndReviewed = shots.allSatisfy { shot in
                 reviewed[shot.id]?.shots.first(where: { $0.id == shot.id })?.modified == shot.modified
             }
@@ -136,11 +127,12 @@ enum PhotoGrouping {
                 let ids = Set(shots.map(\.id))
                 let keepsBest = ids.contains(prior.bestID)
                 return PhotoGroup(
-                    id: id, title: prior.title, shots: shots, bestID: keepsBest ? prior.bestID : best.id, kept: ids,
+                    id: id, title: prior.title, shots: shots, bestID: keepsBest ? prior.bestID : pick.id, kept: ids,
                     reviewed: true, manuallyEdited: prior.manuallyEdited, ai: keepsBest ? prior.ai : nil)
             }
             return PhotoGroup(
-                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: best.id, kept: [best.id])
+                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: pick.id, kept: [pick.id],
+                localConfidence: pick.confidence, localReasons: pick.reasons)
         }
     }
 }
@@ -152,6 +144,12 @@ struct PendingDeletion: Codable, Sendable {
 struct SavedLibrary: Codable, Sendable {
     var groups: [PhotoGroup]
     var pending: PendingDeletion?
+}
+/// Every photo from the last scan, including ones with no match, so a new similarity
+/// level can regroup without reading Photos again. Saved apart from the review state,
+/// because it is large and changes only when a scan finishes.
+struct ScanIndex: Codable, Sendable {
+    var shots: [Shot]
 }
 enum AppFailure: LocalizedError {
     case message(String)

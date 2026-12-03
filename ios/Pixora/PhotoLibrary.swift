@@ -84,20 +84,29 @@ struct PhotoLibrary {
         }
         return status
     }
-    static func preview(_ asset: PHAsset) async throws -> UIImage {
+    /// Thrown when a photo is only in iCloud and the request did not allow downloading it.
+    struct NotDownloaded: Error {}
+
+    /// A preview of up to `side` points on its longest edge. Scans ask for a small one;
+    /// the review screen asks for 1,024. Without `network`, a photo that is only in iCloud
+    /// throws `NotDownloaded` at once instead of waiting for the download.
+    static func preview(_ asset: PHAsset, side: CGFloat = 1024, network: Bool = true) async throws -> UIImage {
         let timeoutError = AppFailure.message("An iCloud photo took too long to download.")
         return try await CancellableRequest<UIImage>.run(timeout: previewTimeout, timeoutError: timeoutError) {
             complete in
             let options = PHImageRequestOptions()
             options.deliveryMode = .highQualityFormat
-            options.resizeMode = .exact
-            options.isNetworkAccessAllowed = true
+            // A scan redraws the preview at its own size, so Photos need not resize it exactly.
+            options.resizeMode = side <= PhotoAnalyzer.side ? .fast : .exact
+            options.isNetworkAccessAllowed = network
             let manager = PHImageManager.default()
             let requestID = manager.requestImage(
-                for: asset, targetSize: CGSize(width: 1024, height: 1024), contentMode: .aspectFit, options: options
+                for: asset, targetSize: CGSize(width: side, height: side), contentMode: .aspectFit, options: options
             ) { image, info in
                 if (info?[PHImageResultIsDegradedKey] as? Bool) == true { return }
-                if let error = info?[PHImageErrorKey] as? Error {
+                if image == nil, !network, (info?[PHImageResultIsInCloudKey] as? Bool) == true {
+                    complete(.failure(NotDownloaded()))
+                } else if let error = info?[PHImageErrorKey] as? Error {
                     complete(.failure(error))
                 } else if let image {
                     complete(.success(image))

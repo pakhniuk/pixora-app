@@ -9,6 +9,18 @@
       "path": "AIClient.swift",
       "sourceTree": "<group>"
     },
+    "69CD4CDEA3F9027F4DC727C7": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "BestShotLabeling.swift",
+      "sourceTree": "<group>"
+    },
+    "512720E4E1728462B5F51D80": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "Calibration.swift",
+      "sourceTree": "<group>"
+    },
     "F697CD6B048455BA0C081F0D": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
@@ -39,16 +51,34 @@
       "path": "PixoraApp.swift",
       "sourceTree": "<group>"
     },
+    "C2715D979705E9407AF02D55": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "Quality.swift",
+      "sourceTree": "<group>"
+    },
     "1855573C5204FDD3299B94A9": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
       "path": "ReviewView.swift",
       "sourceTree": "<group>"
     },
+    "5EB18FF6A667074093A5F270": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "ScanDatabase.swift",
+      "sourceTree": "<group>"
+    },
     "E25905F6970DC0152D7F035C": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
       "path": "ServerCredential.swift",
+      "sourceTree": "<group>"
+    },
+    "E5E6DF3EA3D3155F5345D5EA": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "Similarity.swift",
       "sourceTree": "<group>"
     },
     "20E338624CEE29D0EFFEAD85": {
@@ -85,13 +115,18 @@
       "isa": "PBXGroup",
       "children": [
         "045A0D5C84DC6D9D8FE3C3BF",
+        "69CD4CDEA3F9027F4DC727C7",
+        "512720E4E1728462B5F51D80",
         "F697CD6B048455BA0C081F0D",
         "8579CD6FFE6268464C41194D",
         "8BF4A28E43F6CF370D3EE1C2",
         "D41E93993F611FEE55FB3F44",
         "EFF85425AA8B8292D35C2D9E",
+        "C2715D979705E9407AF02D55",
         "1855573C5204FDD3299B94A9",
+        "5EB18FF6A667074093A5F270",
         "E25905F6970DC0152D7F035C",
+        "E5E6DF3EA3D3155F5345D5EA",
         "20E338624CEE29D0EFFEAD85",
         "4B631F69842530D659306C8F",
         "64AB6CAFDE2DD734D16B320F",
@@ -127,6 +162,24 @@
       "path": "PixoraUITests.xctest",
       "sourceTree": "BUILT_PRODUCTS_DIR"
     },
+    "421DC9B32F3FEB6C5EDEAF99": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "BestShotLabelingTests.swift",
+      "sourceTree": "<group>"
+    },
+    "91AF9F5CB0E600BB17C598A7": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "BestShotTests.swift",
+      "sourceTree": "<group>"
+    },
+    "53E2502EF4D19674FE214AE5": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "CalibrationTests.swift",
+      "sourceTree": "<group>"
+    },
     "B668D60D971639EE61C15278": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
@@ -139,6 +192,18 @@
       "path": "LibraryStoreTests.swift",
       "sourceTree": "<group>"
     },
+    "6A3D84F69D0575E669175D9D": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "ScanDatabaseTests.swift",
+      "sourceTree": "<group>"
+    },
+    "AACEF6616BE9DA6DC286820B": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "SimilarityEngineTests.swift",
+      "sourceTree": "<group>"
+    },
     "F1352008CDBF6BE18E67CAB5": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
@@ -148,8 +213,13 @@
     "94D2B8E0EDAC37B3B2B5C4A2": {
       "isa": "PBXGroup",
       "children": [
+        "421DC9B32F3FEB6C5EDEAF99",
+        "91AF9F5CB0E600BB17C598A7",
+        "53E2502EF4D19674FE214AE5",
         "B668D60D971639EE61C15278",
         "1AE0283A17C1B92D2D6E832E",
+        "6A3D84F69D0575E669175D9D",
+        "AACEF6616BE9DA6DC286820B",
         "F1352008CDBF6BE18E67CAB5"
       ],
       "sourceTree": "<group>",
@@ -182,11 +252,28 @@
       "sourceTree": "<group>",
       "name": "Main"
     },
+    "E5842EE6E16E817ACD95C3F1": {
+      "isa": "XCRemoteSwiftPackageReference",
+      "repositoryURL": "https://github.com/groue/GRDB.swift",
+      "requirement": {
+        "kind": "upToNextMajorVersion",
+        "minimumVersion": "7.12.1"
+      }
+    },
+    "104898A43626D66A7EC3C798": {
+      "isa": "XCSwiftPackageProductDependency",
+      "package": "E5842EE6E16E817ACD95C3F1",
+      "productName": "GRDB"
+    },
+    "2562590FA2DD1CB92093AD86": {
+      "isa": "PBXBuildFile",
+      "productRef": "104898A43626D66A7EC3C798"
+    },
     "3A77CD648711364E9A877D62": {
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -199,7 +286,8 @@
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
         "ENABLE_TESTABILITY": "YES",
-        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG",
+        "ONLY_ACTIVE_ARCH": "YES"
       },
       "name": "Debug"
     },
@@ -207,7 +295,7 @@
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -235,6 +323,14 @@
       "isa": "PBXBuildFile",
       "fileRef": "045A0D5C84DC6D9D8FE3C3BF"
     },
+    "EF6F0148BAFCFC9C29DF14C2": {
+      "isa": "PBXBuildFile",
+      "fileRef": "69CD4CDEA3F9027F4DC727C7"
+    },
+    "3A0FAC4ABE097EC0E4B65CD0": {
+      "isa": "PBXBuildFile",
+      "fileRef": "512720E4E1728462B5F51D80"
+    },
     "5073AE994D3FCF72094C13BD": {
       "isa": "PBXBuildFile",
       "fileRef": "F697CD6B048455BA0C081F0D"
@@ -255,33 +351,52 @@
       "isa": "PBXBuildFile",
       "fileRef": "EFF85425AA8B8292D35C2D9E"
     },
+    "025BD8F145DEB11C8BF024AA": {
+      "isa": "PBXBuildFile",
+      "fileRef": "C2715D979705E9407AF02D55"
+    },
     "52429CA1ECD471AE2029EFC9": {
       "isa": "PBXBuildFile",
       "fileRef": "1855573C5204FDD3299B94A9"
     },
+    "B79C43A79A947C12E3A62B96": {
+      "isa": "PBXBuildFile",
+      "fileRef": "5EB18FF6A667074093A5F270"
+    },
     "FCB63020AA0E5938608C9FF9": {
       "isa": "PBXBuildFile",
       "fileRef": "E25905F6970DC0152D7F035C"
+    },
+    "31A09502D4F1F1B1F3333315": {
+      "isa": "PBXBuildFile",
+      "fileRef": "E5E6DF3EA3D3155F5345D5EA"
     },
     "6805EC6AFDAFDBE18E2FF355": {
       "isa": "PBXSourcesBuildPhase",
       "buildActionMask": 2147483647,
       "files": [
         "DDA321F4FB63E056AC41BB7B",
+        "EF6F0148BAFCFC9C29DF14C2",
+        "3A0FAC4ABE097EC0E4B65CD0",
         "5073AE994D3FCF72094C13BD",
         "21E10A7E3DF3DD88B0AF542C",
         "E6CC8AB6B756DC3EA9F7B141",
         "F8789152027C12C34FA8D7EC",
         "456B5473D0088E4A893568F3",
+        "025BD8F145DEB11C8BF024AA",
         "52429CA1ECD471AE2029EFC9",
-        "FCB63020AA0E5938608C9FF9"
+        "B79C43A79A947C12E3A62B96",
+        "FCB63020AA0E5938608C9FF9",
+        "31A09502D4F1F1B1F3333315"
       ],
       "runOnlyForDeploymentPostprocessing": 0
     },
     "AF39DD055C3EF8226FBE929D": {
       "isa": "PBXFrameworksBuildPhase",
       "buildActionMask": 2147483647,
-      "files": [],
+      "files": [
+        "2562590FA2DD1CB92093AD86"
+      ],
       "runOnlyForDeploymentPostprocessing": 0
     },
     "2418CBCD00495FE9241CB228": {
@@ -321,6 +436,9 @@
       ],
       "buildRules": [],
       "dependencies": [],
+      "packageProductDependencies": [
+        "104898A43626D66A7EC3C798"
+      ],
       "name": "Pixora",
       "productName": "Pixora",
       "productReference": "C2B6AF95E5FB6AF04547C8EA",
@@ -342,7 +460,7 @@
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -354,7 +472,8 @@
         "TEST_TARGET_NAME": "Pixora",
         "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
         "ENABLE_TESTABILITY": "YES",
-        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG",
+        "ONLY_ACTIVE_ARCH": "YES"
       },
       "name": "Debug"
     },
@@ -362,7 +481,7 @@
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -442,7 +561,7 @@
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -455,7 +574,8 @@
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
         "ENABLE_TESTABILITY": "YES",
-        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG",
+        "ONLY_ACTIVE_ARCH": "YES"
       },
       "name": "Debug"
     },
@@ -463,7 +583,7 @@
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -487,6 +607,18 @@
       "defaultConfigurationIsVisible": 0,
       "defaultConfigurationName": "Release"
     },
+    "7A75CAD665EDA4D8E09CD624": {
+      "isa": "PBXBuildFile",
+      "fileRef": "421DC9B32F3FEB6C5EDEAF99"
+    },
+    "76F9EA505100F4104ACB994E": {
+      "isa": "PBXBuildFile",
+      "fileRef": "91AF9F5CB0E600BB17C598A7"
+    },
+    "82B94B73A424FEDE7AC5F6F8": {
+      "isa": "PBXBuildFile",
+      "fileRef": "53E2502EF4D19674FE214AE5"
+    },
     "408505C814A89C7A9AF60555": {
       "isa": "PBXBuildFile",
       "fileRef": "B668D60D971639EE61C15278"
@@ -494,6 +626,14 @@
     "15029F8E4FFE6BA053065E0F": {
       "isa": "PBXBuildFile",
       "fileRef": "1AE0283A17C1B92D2D6E832E"
+    },
+    "7E248DA9DFC52EEC780F85F4": {
+      "isa": "PBXBuildFile",
+      "fileRef": "6A3D84F69D0575E669175D9D"
+    },
+    "D876CD7DCE300B8706C8721C": {
+      "isa": "PBXBuildFile",
+      "fileRef": "AACEF6616BE9DA6DC286820B"
     },
     "34FDFF3AEC49272788D58CEB": {
       "isa": "PBXBuildFile",
@@ -503,8 +643,13 @@
       "isa": "PBXSourcesBuildPhase",
       "buildActionMask": 2147483647,
       "files": [
+        "7A75CAD665EDA4D8E09CD624",
+        "76F9EA505100F4104ACB994E",
+        "82B94B73A424FEDE7AC5F6F8",
         "408505C814A89C7A9AF60555",
         "15029F8E4FFE6BA053065E0F",
+        "7E248DA9DFC52EEC780F85F4",
+        "D876CD7DCE300B8706C8721C",
         "34FDFF3AEC49272788D58CEB"
       ],
       "runOnlyForDeploymentPostprocessing": 0
@@ -542,7 +687,7 @@
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -550,7 +695,8 @@
         "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
         "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
         "ENABLE_TESTABILITY": "YES",
-        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG",
+        "ONLY_ACTIVE_ARCH": "YES"
       },
       "name": "Debug"
     },
@@ -558,7 +704,7 @@
       "isa": "XCBuildConfiguration",
       "buildSettings": {
         "SDKROOT": "iphoneos",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "SWIFT_VERSION": "5.0",
         "CLANG_ENABLE_MODULES": "YES",
         "TARGETED_DEVICE_FAMILY": "1",
@@ -606,6 +752,9 @@
       "productRefGroup": "FE0A091FDBFB3E9C31B7A1BD",
       "projectDirPath": "",
       "projectRoot": "",
+      "packageReferences": [
+        "E5842EE6E16E817ACD95C3F1"
+      ],
       "targets": [
         "0352A6A2FCE048894C87B37E",
         "C24B2138018A654E3D8BE775",

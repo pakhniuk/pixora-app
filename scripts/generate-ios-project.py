@@ -21,7 +21,7 @@ def configs(name, settings):
     for mode in ['Debug', 'Release']:
         values = dict(settings)
         values.update({'SWIFT_OPTIMIZATION_LEVEL': '-Onone' if mode == 'Debug' else '-O'})
-        if mode == 'Debug': values.update({'ENABLE_TESTABILITY': 'YES', 'SWIFT_ACTIVE_COMPILATION_CONDITIONS': 'DEBUG'})
+        if mode == 'Debug': values.update({'ENABLE_TESTABILITY': 'YES', 'SWIFT_ACTIVE_COMPILATION_CONDITIONS': 'DEBUG', 'ONLY_ACTIVE_ARCH': 'YES'})
         ids.append(obj(name + mode, {'isa': 'XCBuildConfiguration', 'buildSettings': values, 'name': mode}))
     return obj(name + 'ConfigList', {'isa': 'XCConfigurationList', 'buildConfigurations': ids, 'defaultConfigurationIsVisible': 0, 'defaultConfigurationName': 'Release'})
 swift = sorted((root / 'Pixora').glob('*.swift'))
@@ -40,9 +40,13 @@ unit_group = group('UnitTests', unit_sources, 'PixoraTests')
 unit_product = file('UnitProduct', 'PixoraTests.xctest', 'wrapper.cfbundle', 'BUILT_PRODUCTS_DIR')
 products = group('Products', [app_product, test_product, unit_product])
 main = group('Main', [app_group, test_group, unit_group, products])
-base = {'SDKROOT': 'iphoneos', 'IPHONEOS_DEPLOYMENT_TARGET': '17.0', 'SWIFT_VERSION': '5.0', 'CLANG_ENABLE_MODULES': 'YES', 'TARGETED_DEVICE_FAMILY': '1', 'CODE_SIGN_STYLE': 'Automatic', 'ENABLE_USER_SCRIPT_SANDBOXING': 'YES'}
+base = {'SDKROOT': 'iphoneos', 'IPHONEOS_DEPLOYMENT_TARGET': '18.0', 'SWIFT_VERSION': '5.0', 'CLANG_ENABLE_MODULES': 'YES', 'TARGETED_DEVICE_FAMILY': '1', 'CODE_SIGN_STYLE': 'Automatic', 'ENABLE_USER_SCRIPT_SANDBOXING': 'YES'}
+# GRDB wraps the SQLite library built into iOS; it holds the scan index.
+grdb_package = obj('GRDBPackage', {'isa': 'XCRemoteSwiftPackageReference', 'repositoryURL': 'https://github.com/groue/GRDB.swift', 'requirement': {'kind': 'upToNextMajorVersion', 'minimumVersion': '7.12.1'}})
+grdb_product = obj('GRDBProduct', {'isa': 'XCSwiftPackageProductDependency', 'package': grdb_package, 'productName': 'GRDB'})
+grdb_build = obj('GRDBBuild', {'isa': 'PBXBuildFile', 'productRef': grdb_product})
 app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor')
-app = obj('AppTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('App', app_settings), 'buildPhases': [phase('AppSources', 'PBXSourcesBuildPhase', [build('Source'+p.name, r) for p, r in zip(swift, sources)]), phase('Frameworks', 'PBXFrameworksBuildPhase', []), phase('Resources', 'PBXResourcesBuildPhase', [build('Resource'+r, r) for r in [assets]+demo])], 'buildRules': [], 'dependencies': [], 'name': 'Pixora', 'productName': 'Pixora', 'productReference': app_product, 'productType': 'com.apple.product-type.application'})
+app = obj('AppTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('App', app_settings), 'buildPhases': [phase('AppSources', 'PBXSourcesBuildPhase', [build('Source'+p.name, r) for p, r in zip(swift, sources)]), phase('Frameworks', 'PBXFrameworksBuildPhase', [grdb_build]), phase('Resources', 'PBXResourcesBuildPhase', [build('Resource'+r, r) for r in [assets]+demo])], 'buildRules': [], 'dependencies': [], 'packageProductDependencies': [grdb_product], 'name': 'Pixora', 'productName': 'Pixora', 'productReference': app_product, 'productType': 'com.apple.product-type.application'})
 project_id = ident('Project')
 proxy = obj('Proxy', {'isa': 'PBXContainerItemProxy', 'containerPortal': project_id, 'proxyType': 1, 'remoteGlobalIDString': app, 'remoteInfo': 'Pixora'})
 dependency = obj('TestDependency', {'isa': 'PBXTargetDependency', 'target': app, 'targetProxy': proxy})
@@ -52,7 +56,7 @@ unit_proxy = obj('UnitProxy', {'isa': 'PBXContainerItemProxy', 'containerPortal'
 unit_dependency = obj('UnitDependency', {'isa': 'PBXTargetDependency', 'target': app, 'targetProxy': unit_proxy})
 unit_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora.unittests', PRODUCT_NAME='$(TARGET_NAME)', GENERATE_INFOPLIST_FILE='YES', TEST_HOST='$(BUILT_PRODUCTS_DIR)/Pixora.app/Pixora', BUNDLE_LOADER='$(TEST_HOST)')
 unit_tests = obj('UnitTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('UnitConfig', unit_settings), 'buildPhases': [phase('UnitSources', 'PBXSourcesBuildPhase', [build('UnitBuild' + p.name, r) for p, r in zip(unit_swift, unit_sources)]), phase('UnitFrameworks', 'PBXFrameworksBuildPhase', []), phase('UnitResources', 'PBXResourcesBuildPhase', [])], 'buildRules': [], 'dependencies': [unit_dependency], 'name': 'PixoraTests', 'productName': 'PixoraTests', 'productReference': unit_product, 'productType': 'com.apple.product-type.bundle.unit-test'})
-obj('Project', {'isa': 'PBXProject', 'attributes': {'LastUpgradeCheck': '2630', 'TargetAttributes': {app: {'CreatedOnToolsVersion': '26.3'}, tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}, unit_tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}}}, 'buildConfigurationList': configs('Project', base), 'compatibilityVersion': 'Xcode 14.0', 'developmentRegion': 'en', 'knownRegions': ['en', 'Base'], 'mainGroup': main, 'productRefGroup': products, 'projectDirPath': '', 'projectRoot': '', 'targets': [app, tests, unit_tests]})
+obj('Project', {'isa': 'PBXProject', 'attributes': {'LastUpgradeCheck': '2630', 'TargetAttributes': {app: {'CreatedOnToolsVersion': '26.3'}, tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}, unit_tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}}}, 'buildConfigurationList': configs('Project', base), 'compatibilityVersion': 'Xcode 14.0', 'developmentRegion': 'en', 'knownRegions': ['en', 'Base'], 'mainGroup': main, 'productRefGroup': products, 'projectDirPath': '', 'projectRoot': '', 'packageReferences': [grdb_package], 'targets': [app, tests, unit_tests]})
 project = root / 'Pixora.xcodeproj'; project.mkdir(exist_ok=True)
 # Xcode accepts the JSON property-list representation without requiring XcodeGen.
 (project / 'project.pbxproj').write_text(json.dumps({'archiveVersion': '1', 'classes': {}, 'objectVersion': '56', 'objects': objects, 'rootObject': project_id}, indent=2) + '\n')
