@@ -144,12 +144,14 @@ import XCTest
         XCTAssertTrue(store.groups.isEmpty)
     }
 
-    func testKeptPhotosLeaveTheSectionUntilShownAgain() throws {
+    func testKeptPhotosLeaveTheSectionUntilShownAgain() async throws {
         let store = try store(with: [screenshot("a", day: 1), screenshot("b", day: 2), video("v", bytes: 5)])
         store.keep(["a", "v"])
         XCTAssertEqual(store.candidates(.screenshots).map(\.id), ["b"])
         XCTAssertEqual(store.keptCount(.screenshots), 1)
         XCTAssertEqual(store.keptCount(.videos), 1)
+        // save() writes in the background; wait for it, or a slow machine reopens the old file.
+        try await store.persist()
         let reopened = LibraryStore(directory: directory)
         XCTAssertEqual(reopened.keptInCleanup, ["a", "v"], "kept photos are remembered")
         reopened.showKeptAgain(.screenshots)
