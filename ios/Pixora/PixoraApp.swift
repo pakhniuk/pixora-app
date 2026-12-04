@@ -139,19 +139,26 @@ struct RootView: View {
                     }
                     if store.limited {
                         Button("Manage selected photos") {
-                            if let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                                .first?.windows.first,
-                                let controller = window.rootViewController
-                            {
-                                // Scan again once the selection changes, so new photos show up without
-                                // a second tap.
-                                PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller) { _ in
-                                    Task { @MainActor in
-                                        store.scan(automatic: Features.ai && automatic, backend: backend, level: level)
+                            // Present from the screen on top: from a covered controller iOS may show the
+                            // picker but never report the new selection.
+                            let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                                .flatMap(\.windows).first { $0.isKeyWindow }
+                            var controller = window?.rootViewController
+                            while let presented = controller?.presentedViewController { controller = presented }
+                            guard let controller else { return }
+                            PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller) { added in
+                                Task { @MainActor in
+                                    if added.isEmpty {
+                                        store.message = "No photos were added. Select photos in the list, then tap Done."
+                                    } else {
+                                        // Scan straight away, and say what came of the new photos.
+                                        store.scan(
+                                            automatic: Features.ai && automatic, backend: backend, level: level,
+                                            added: added.count)
                                     }
                                 }
                             }
-                        }.font(.subheadline)
+                        }.font(.subheadline).accessibilityIdentifier("manage-selection")
                     }
                 }.padding(20).background(Color.soft, in: RoundedRectangle(cornerRadius: 22))
                 if let summary = store.lastScan, !store.scanning {

@@ -103,4 +103,9 @@ final class ScanDatabaseTests: XCTestCase {
             "Last scan: 100 photos, 40 analysed in 20s, 2.0 photos/s, reading 75%, analysis 25%, 3 from iCloud, 1 skipped")
         XCTAssertEqual(summary.shortText, "Last scan: 100 photos in 20 seconds. 1 could not be read.")
     }
+
+    @MainActor func testAddingPhotosAlwaysSaysWhatCameOfThem() {
+        XCTAssertEqual(LibraryStore.addedMessage(added: 3, newGroups: 1), "Added 3 photos. 1 new group to review.")
+        XCTAssertTrue(LibraryStore.addedMessage(added: 1, newGroups: 0).hasPrefix("Added 1 photo. None of them"))
+    }
 }

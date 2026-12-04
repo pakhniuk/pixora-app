@@ -243,8 +243,11 @@ import Photos
             save()
         }
     }
-    func scan(automatic: Bool, backend: String, level: SimilarityLevel = .standard) {
+    /// `added` is how many photos the person just added to Pixora's limited access, so the scan
+    /// can say what came of them.
+    func scan(automatic: Bool, backend: String, level: SimilarityLevel = .standard, added: Int? = nil) {
         guard !deleting, !scanning else { return }
+        let waitingBefore = pendingGroups.count
         pause()
         scanning = true
         message = nil
@@ -370,6 +373,10 @@ import Photos
                         "\(skipped) photos could not be downloaded and were skipped. Their originals were not changed."
                 } else if groups.isEmpty {
                     message = "No similar photos were found. The photos Pixora checked are shown on Home."
+                }
+                if let added {
+                    let note = Self.addedMessage(added: added, newGroups: pendingGroups.count - waitingBefore)
+                    message = message.map { note + "\n\n" + $0 } ?? note
                 }
                 measureSizes()
                 if automatic && !pendingGroups.isEmpty { analyze(backend: backend, keepingMessage: true) }
@@ -724,6 +731,17 @@ import Photos
         pending = []
         save()
         previews.removeOrphans(keeping: Set(groups.flatMap(\.shots).map(\.id)))
+    }
+}
+
+extension LibraryStore {
+    /// What a scan after adding photos found, so adding photos never looks like nothing happened.
+    static func addedMessage(added: Int, newGroups: Int) -> String {
+        let photos = added == 1 ? "1 photo" : "\(added) photos"
+        if newGroups > 0 {
+            return "Added \(photos). \(newGroups) new \(newGroups == 1 ? "group" : "groups") to review."
+        }
+        return "Added \(photos). None of them has a similar photo among the ones Pixora can see, so there is nothing new to review."
     }
 }
 
