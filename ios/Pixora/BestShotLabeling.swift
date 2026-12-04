@@ -196,7 +196,7 @@ struct BestShotView: View {
     @ViewBuilder private func question(top: Shot, bottom: Shot) -> some View {
         VStack(spacing: 12) {
             Text("Which photo would you keep? Look at sharpness, eyes and expression. Tap a photo to zoom.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             photo(top, label: "Top") { zoom = ZoomRequest(top: top, bottom: bottom, showTop: true) }
             photo(bottom, label: "Bottom") { zoom = ZoomRequest(top: top, bottom: bottom, showTop: false) }
             HStack {

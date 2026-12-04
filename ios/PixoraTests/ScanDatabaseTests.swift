@@ -101,5 +101,6 @@ final class ScanDatabaseTests: XCTestCase {
         XCTAssertEqual(
             summary.text,
             "Last scan: 100 photos, 40 analysed in 20s, 2.0 photos/s, reading 75%, analysis 25%, 3 from iCloud, 1 skipped")
+        XCTAssertEqual(summary.shortText, "Last scan: 100 photos in 20 seconds. 1 could not be read.")
     }
 }

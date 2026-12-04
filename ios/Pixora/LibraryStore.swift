@@ -11,7 +11,15 @@ import Photos
     @Published var deleting = false
     @Published var limited = false
     @Published var failureCount = 0
-    @Published private(set) var pending: PendingDeletion?
+    /// Deletions sent to Photos and not yet confirmed. Empty when nothing needs verifying.
+    @Published private(set) var pending: [PendingDeletion] = []
+    /// Everything Pixora has deleted so far.
+    @Published private(set) var cleared = ClearedTotals()
+    /// The last Delete, shown until the person closes its summary.
+    @Published var lastDeletion: DeletionSummary?
+    /// Groups decided or skipped on their own screens, most recent last, so Back can reopen them.
+    /// Kept only while the app runs and cleared once their photos are deleted.
+    @Published private(set) var history: [String] = []
     private var analysisTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var generation = UUID()
@@ -33,7 +41,20 @@ import Photos
     static let checkpointSize = 50
     let previews: PreviewStore
     private let writer: LibraryWriter
+    private var measuring = false
+    /// Every scanned photo's size, once all of them are measured.
+    var libraryBytes: Int64? {
+        scanned.isEmpty || scanned.contains { $0.bytes == nil && $0.assetIdentifier != nil } ? nil : scanned.bytes
+    }
+    /// Space the extras of groups waiting for review would free if the suggested photo is kept.
+    var suggestedBytes: Int64 { pendingGroups.map { $0.clearable.filter { [best = $0.bestID] in $0.id != best }.bytes }.reduce(0, +) }
+    /// Space the decided groups free once their extras are deleted.
+    var queuedBytes: Int64 { queuedGroups.map(\.extras.bytes).reduce(0, +) }
     var pendingGroups: [PhotoGroup] { groups.filter(\.needsReview) }
+    /// Groups the person has decided, whose extras wait to be deleted together.
+    var queuedGroups: [PhotoGroup] { groups.filter(\.queued).sorted { $0.queuedAt! < $1.queuedAt! } }
+    /// Photos Apple allows in one deletion request from Pixora, so the confirmation stays readable.
+    static let maxBatch = 500
     /// True when demo photos would replace groups from the owner's own library.
     var hasRealProgress: Bool { groups.contains { !$0.isDemo } }
     var current: PhotoGroup? { groups.first { $0.id == currentID && $0.needsReview } }
@@ -54,7 +75,8 @@ import Photos
             if let data = try? Data(contentsOf: stateURL) {
                 let saved = try JSONDecoder().decode(SavedLibrary.self, from: data)
                 groups = saved.groups
-                pending = saved.pending
+                pending = saved.journal
+                cleared = saved.cleared
             }
             if let database {
                 if let data = try? Data(contentsOf: legacyIndexURL),
@@ -71,6 +93,63 @@ import Photos
         #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--ui-test-seed") { seedForUITests() }
         #endif
+        measureSizes()
+    }
+
+    /// Reads which photos are favorites, and the size and edit state of photos not read yet,
+    /// away from the main actor. Favorites are read every time, since they change without a new
+    /// scan. Protected photos are then kept in every group not finished yet.
+    func measureSizes() {
+        guard !measuring, !scanning, PHPhotoLibrary.authorizationStatus(for: .readWrite) != .notDetermined else { return }
+        let shots = scanned + groups.flatMap(\.shots)
+        let all = Array(Set(shots.compactMap(\.assetIdentifier)))
+        guard !all.isEmpty else { return }
+        let files = Set(shots.filter { $0.assetIdentifier != nil && ($0.bytes == nil || $0.edited == nil) }.map(\.id))
+        measuring = true
+        let scanID = generation
+        Task {
+            defer { measuring = false }
+            let details = await Task.detached(priority: .utility) { PhotoSizes.read(all, files: files) }.value
+            guard generation == scanID, !scanning, !details.isEmpty else { return }
+            var changed = Set<String>()
+            func updated(_ shot: Shot) -> Shot {
+                guard let detail = details[shot.id] else { return shot }
+                var copy = shot
+                copy.favorite = detail.favorite
+                if let bytes = detail.bytes { copy.bytes = bytes }
+                if let edited = detail.edited { copy.edited = edited }
+                if copy.favorite != shot.favorite || copy.bytes != shot.bytes || copy.edited != shot.edited {
+                    changed.insert(shot.id)
+                }
+                return copy
+            }
+            scanned = scanned.map(updated)
+            for index in groups.indices { groups[index].shots = groups[index].shots.map(updated) }
+            applyProtection()
+            guard !changed.isEmpty else { return }
+            save()
+            let rows = scanned.filter { changed.contains($0.id) }
+            if let database {
+                await Task.detached(priority: .utility) { try? database.save(rows) }.value
+            }
+        }
+    }
+
+    /// Favorites and edited photos are always kept. Adds them to every group not finished yet;
+    /// a decided group left with nothing to clear is finished.
+    func applyProtection() {
+        var touched = false
+        for index in groups.indices where !groups[index].reviewed {
+            let protected = groups[index].protectedIDs
+            guard !protected.isSubset(of: groups[index].kept) else { continue }
+            groups[index].kept.formUnion(protected)
+            if groups[index].queuedAt != nil && groups[index].extras.isEmpty {
+                groups[index].queuedAt = nil
+                groups[index].reviewed = true
+            }
+            touched = true
+        }
+        if touched { save() }
     }
     /// The review state without feature prints. Prints live in the database, and leaving them
     /// out keeps this file small enough to rewrite on every choice.
@@ -80,7 +159,7 @@ import Photos
                 var copy = group
                 copy.shots = group.shots.map(\.withoutPrint)
                 return copy
-            }, pending: pending)
+            }, journal: pending, cleared: cleared)
     }
     func persist() async throws {
         try await writer.writeNow(savedState)
@@ -112,7 +191,7 @@ import Photos
     func demo() {
         guard !deleting, !scanning else { return }
         // The journal is the only record of an unverified deletion, so it must not be replaced.
-        guard pending == nil else {
+        guard pending.isEmpty else {
             message = "A previous deletion needs verification. Scan Photos again before using demo photos."
             return
         }
@@ -138,6 +217,7 @@ import Photos
     func toggle(_ shot: Shot, in groupID: String) {
         guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID && !$0.reviewed }) else { return }
         if groups[index].kept.contains(shot.id) {
+            guard !groups[index].protectedIDs.contains(shot.id) else { return }
             groups[index].kept.remove(shot.id)
         } else {
             groups[index].kept.insert(shot.id)
@@ -148,7 +228,7 @@ import Photos
     /// Regroups the last scan at a new similarity level. Finished groups whose photos are
     /// unchanged stay finished, and nothing is read from Photos.
     func regroup(level: SimilarityLevel) {
-        guard !deleting, !scanning, pending == nil, !scanned.isEmpty, groups.first?.isDemo != true else { return }
+        guard !deleting, !scanning, pending.isEmpty, !scanned.isEmpty, groups.first?.isDemo != true else { return }
         pause()
         let shots = scanned
         let previous = groups
@@ -277,7 +357,7 @@ import Photos
                 try Task.checkCancellation()
                 guard generation == scanID else { return }
                 groups = merged
-                pending = nil
+                pending = []
                 currentID = nil
                 scanned = shots
                 save()
@@ -291,6 +371,7 @@ import Photos
                 } else if groups.isEmpty {
                     message = "No similar photos were found. The photos Pixora checked are shown on Home."
                 }
+                measureSizes()
                 if automatic && !pendingGroups.isEmpty { analyze(backend: backend, keepingMessage: true) }
             } catch is CancellationError {} catch { message = error.localizedDescription }
         }
@@ -301,7 +382,7 @@ import Photos
     /// because its journal is the only record of what happened.
     func clearScan() {
         guard !scanning, !deleting else { return }
-        guard pending == nil else {
+        guard pending.isEmpty else {
             message = "A previous deletion needs verification. Scan Photos again before clearing."
             return
         }
@@ -387,8 +468,171 @@ import Photos
             }
         }
     }
+    /// Decides a group: the kept photos stay, and the extras wait on Home with other decided
+    /// groups to be deleted together. Keeping every photo finishes the group at once; keeping
+    /// none clears the whole group.
+    func queue(groupID: String, kept: Set<String>) {
+        guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID && $0.needsReview }),
+            kept.isSubset(of: Set(groups[index].shots.map(\.id)))
+        else { return }
+        let kept = kept.union(groups[index].protectedIDs)
+        groups[index].kept = kept
+        if kept.count == groups[index].shots.count {
+            groups[index].reviewed = true
+        } else {
+            groups[index].queuedAt = Date()
+        }
+        // From the group's own screen, go straight to the next group; from Home, stay on Home.
+        if currentID == groupID { moveOn(from: index) }
+        save()
+    }
+
+    /// Keeps the suggested photo in every group still waiting for review and queues the rest,
+    /// in the order the groups are shown. Returns how many groups were decided.
+    @discardableResult func queueAllSuggestions() -> Int {
+        guard !deleting else { return 0 }
+        let start = Date()
+        var count = 0
+        for index in groups.indices where groups[index].needsReview {
+            groups[index].kept = groups[index].protectedIDs.union([groups[index].bestID])
+            groups[index].queuedAt = start.addingTimeInterval(Double(count) / 1000)
+            count += 1
+        }
+        if count > 0 {
+            currentID = nil
+            save()
+        }
+        return count
+    }
+
+    /// Groups that are finished: their extras are deleted, or every photo was kept.
+    var doneGroups: [PhotoGroup] { groups.filter(\.reviewed) }
+
+    /// Opens a decided or finished group again with its earlier choice, so it can be changed.
+    /// `kept` restores the choice from before a decision, for Undo; `open` shows the group's screen.
+    func reopen(groupID: String, kept: Set<String>? = nil, open: Bool = true) {
+        guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        groups[index].queuedAt = nil
+        groups[index].reviewed = false
+        if let kept { groups[index].kept = kept.union(groups[index].protectedIDs) }
+        if open && groups[index].needsReview { currentID = groupID }
+        save()
+    }
+
+    /// Leaves the open group undecided and opens the next one.
+    func skip(groupID: String) {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        moveOn(from: index)
+    }
+
+    private func moveOn(from index: Int) {
+        history.removeAll { $0 == groups[index].id }
+        history.append(groups[index].id)
+        let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
+        currentID = remaining.first(where: \.needsReview)?.id
+    }
+
+    /// The group Back reopens: the last one decided or skipped whose photos are all still there.
+    var previousID: String? {
+        history.last { id in groups.contains { $0.id == id && $0.shots.count > 1 } }
+    }
+
+    /// Reopens the previous group with its earlier choice, so it can be changed.
+    func goBack() {
+        guard !deleting else { return }
+        while let id = history.popLast() {
+            guard let index = groups.firstIndex(where: { $0.id == id }) else { continue }
+            groups[index].queuedAt = nil
+            groups[index].reviewed = false
+            guard groups[index].needsReview else { continue }
+            currentID = id
+            save()
+            return
+        }
+    }
+
+    /// Puts a decided group back for review, before its extras are deleted.
+    func unqueue(groupID: String) {
+        guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID && $0.queued }) else { return }
+        groups[index].queuedAt = nil
+        save()
+    }
+
+    /// The decided groups that fit in one deletion, oldest first. A group larger than the limit
+    /// still goes on its own, so it is never stuck.
+    var nextBatch: [PhotoGroup] {
+        var batch: [PhotoGroup] = []
+        var photos = 0
+        for group in queuedGroups {
+            let count = group.extras.count
+            if !batch.isEmpty && photos + count > Self.maxBatch { break }
+            batch.append(group)
+            photos += count
+        }
+        return batch
+    }
+
+    /// Deletes the extras of `nextBatch` with one Photos confirmation and returns how many
+    /// photos were deleted. The journal is on disk before Photos is asked.
+    @discardableResult func deleteQueued() async throws -> Int {
+        guard pending.isEmpty else {
+            throw AppFailure.message("A previous deletion needs verification. Scan Photos again before continuing.")
+        }
+        guard !deleting else { return 0 }
+        let batch = nextBatch
+        guard !batch.isEmpty else { return 0 }
+        pause()
+        deleting = true
+        defer { deleting = false }
+        let real = batch.filter { !$0.isDemo }
+        if !real.isEmpty {
+            pending = real.map { PendingDeletion(groupID: $0.id, kept: $0.kept, removed: $0.extras.map(\.id)) }
+            do { try await persist() } catch {
+                pending = []
+                throw error
+            }
+            do { try await PhotoLibrary.delete(real.map { ($0, $0.extras) }) } catch {
+                pending = []
+                save()
+                throw error
+            }
+        }
+        var deleted = 0
+        var freed: Int64 = 0
+        for group in batch {
+            guard let index = groups.firstIndex(where: { $0.id == group.id }) else { continue }
+            let extras = groups[index].extras
+            deleted += extras.count
+            freed += extras.bytes
+            for shot in extras { previews.remove(id: shot.id) }
+            history.removeAll { $0 == group.id }
+            if group.kept.isEmpty {
+                groups.remove(at: index)
+                continue
+            }
+            groups[index].shots.removeAll { !group.kept.contains($0.id) }
+            if !group.kept.contains(groups[index].bestID), let first = groups[index].shots.first {
+                groups[index].bestID = first.id
+                groups[index].ai = nil
+            }
+            groups[index].reviewed = true
+        }
+        pending = []
+        if !real.isEmpty {
+            cleared.photos += deleted
+            cleared.bytes += freed
+        }
+        lastDeletion = DeletionSummary(photos: deleted, groups: batch.count, bytes: freed, demo: real.isEmpty)
+        do { try await persist() } catch {
+            message =
+                "The Photos change finished, but review progress could not be saved. Reopen the app to recover it."
+        }
+        return deleted
+    }
+
+    /// Deletes one group's extras straight away.
     func finish(groupID: String, kept: Set<String>) async throws {
-        guard pending == nil else {
+        guard pending.isEmpty else {
             throw AppFailure.message("A previous deletion needs verification. Scan Photos again before continuing.")
         }
         guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID && !$0.reviewed }), !kept.isEmpty,
@@ -401,13 +645,13 @@ import Photos
         snapshot.kept = kept
         let extras = snapshot.shots.filter { !kept.contains($0.id) }
         if !extras.isEmpty && !snapshot.isDemo {
-            pending = PendingDeletion(groupID: groupID, kept: kept, removed: extras.map(\.id))
+            pending = [PendingDeletion(groupID: groupID, kept: kept, removed: extras.map(\.id))]
             do { try await persist() } catch {
-                pending = nil
+                pending = []
                 throw error
             }
             do { try await PhotoLibrary.delete(group: snapshot, removed: extras) } catch {
-                pending = nil
+                pending = []
                 save()
                 throw error
             }
@@ -420,7 +664,7 @@ import Photos
         }
         groups[index].kept = kept
         groups[index].reviewed = true
-        pending = nil
+        pending = []
         let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
         currentID = remaining.first(where: \.needsReview)?.id
         do { try await persist() } catch {
@@ -437,7 +681,7 @@ import Photos
         try? folder.setResourceValues(values)
     }
     func recover() {
-        guard let pending, let index = groups.firstIndex(where: { $0.id == pending.groupID }) else { return }
+        guard !pending.isEmpty else { return }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else {
             message = "Allow Photos access to recover the previous review before scanning again."
@@ -449,25 +693,35 @@ import Photos
             message = "A previous deletion needs verification. Scan your accessible Photos again before continuing."
             return
         }
-        let ids = groups[index].shots.compactMap(\.assetIdentifier)
+        let ids = pending.compactMap { entry in groups.first { $0.id == entry.groupID } }
+            .flatMap { $0.shots.compactMap(\.assetIdentifier) }
         let found = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
         var present = Set<String>()
         found.enumerateObjects { asset, _, _ in present.insert(stableID(asset.localIdentifier)) }
         resolvePending(present: present)
     }
-    /// Applies the journal once PhotoKit has said which of the group's photos still exist.
+    /// Applies the journal once PhotoKit has said which of the groups' photos still exist.
     func resolvePending(present: Set<String>) {
-        guard let pending, let index = groups.firstIndex(where: { $0.id == pending.groupID }) else { return }
-        groups[index].shots.removeAll { pending.removed.contains($0.id) && !present.contains($0.id) }
-        if !groups[index].shots.contains(where: { $0.id == groups[index].bestID }),
-            let first = groups[index].shots.first
-        {
-            groups[index].bestID = first.id
-            groups[index].ai = nil
+        guard !pending.isEmpty else { return }
+        for entry in pending {
+            guard let index = groups.firstIndex(where: { $0.id == entry.groupID }) else { continue }
+            groups[index].shots.removeAll { entry.removed.contains($0.id) && !present.contains($0.id) }
+            if groups[index].shots.isEmpty {
+                groups.remove(at: index)
+                continue
+            }
+            if !groups[index].shots.contains(where: { $0.id == groups[index].bestID }),
+                let first = groups[index].shots.first
+            {
+                groups[index].bestID = first.id
+                groups[index].ai = nil
+            }
+            groups[index].kept = entry.kept.intersection(present)
+            let done = entry.removed.allSatisfy { !present.contains($0) }
+            groups[index].reviewed = done
+            if !done { groups[index].queuedAt = nil }
         }
-        groups[index].kept = pending.kept.intersection(present)
-        groups[index].reviewed = !groups[index].kept.isEmpty && pending.removed.allSatisfy { !present.contains($0) }
-        self.pending = nil
+        pending = []
         save()
         previews.removeOrphans(keeping: Set(groups.flatMap(\.shots).map(\.id)))
     }
@@ -485,6 +739,13 @@ struct ScanSummary: Sendable, Equatable {
     /// Photos that were only in iCloud and had to be downloaded.
     var inCloud: Int = 0
 
+    /// What a tester needs: how many photos and how long, plus any that were skipped.
+    var shortText: String {
+        let duration = Duration.seconds(seconds.rounded()).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+        var text = "Last scan: \(photos.formatted()) photos in \(duration)"
+        if skipped > 0 { text += ". \(skipped) could not be read." }
+        return text
+    }
     var text: String {
         let duration = Duration.seconds(seconds.rounded()).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
         var parts = ["Last scan: \(photos) photos, \(analysed) analysed in \(duration)"]
@@ -529,10 +790,17 @@ enum ScanWorker {
                 location: asset.location.map {
                     ShotFeatures.Location(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
                 }, quality: analysis.quality)
-            let shot = Shot(
+            var shot = Shot(
                 id: stableID(asset.localIdentifier), assetIdentifier: asset.localIdentifier, label: "Photo \(index + 1)",
                 created: asset.creationDate, modified: asset.modificationDate, signature: signature, demoImage: nil,
                 features: features)
+            let resources = PHAssetResource.assetResources(for: asset)
+            let bytes = resources.reduce(Int64(0)) {
+                $0 + (($1.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0)
+            }
+            shot.bytes = bytes > 0 ? bytes : nil
+            shot.favorite = asset.isFavorite
+            shot.edited = PhotoSizes.isEdited(resources)
             return Outcome(
                 index: index, result: .success(shot), fetch: read.timeIntervalSince(begun),
                 analysis: Date().timeIntervalSince(read))

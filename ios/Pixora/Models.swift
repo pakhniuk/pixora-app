@@ -69,6 +69,17 @@ struct Shot: Codable, Identifiable, Sendable {
     let demoImage: String?
     /// Vision feature print, burst, place and quality signals. Nil for demo photos and old scans.
     var features: ShotFeatures? = nil
+    /// Size of the photo's files in Photos. Nil until measured, and for demo photos.
+    var bytes: Int64? = nil
+    /// Marked with a heart in Photos. Nil until read.
+    var favorite: Bool? = nil
+    /// Edited in Photos. Nil until read.
+    var edited: Bool? = nil
+    /// Favorites and edited photos are always kept: someone chose them, or put work into them.
+    var protected: Bool { favorite == true || edited == true }
+    /// Why the photo is always kept, for its label.
+    var protection: String? { favorite == true ? "Favorite" : edited == true ? "Edited" : nil }
+    var protectionIcon: String { favorite == true ? "heart.fill" : "pencil" }
 }
 struct AIReview: Codable, Sendable {
     let bestShotId: String
@@ -89,9 +100,20 @@ struct PhotoGroup: Codable, Identifiable, Sendable {
     /// Why the on-device pick won, and how sure it is. Nil for groups saved before this existed.
     var localConfidence: BestShot.Confidence? = nil
     var localReasons: [String]? = nil
+    /// When the person decided which photos to keep. The extras then wait with other decided
+    /// groups so they can be deleted together, with one Photos confirmation.
+    var queuedAt: Date? = nil
     var isDemo: Bool { shots.first?.demoImage != nil }
-    /// A lone photo has nothing to compare, so it never joins the review queue.
-    var needsReview: Bool { !reviewed && shots.count > 1 }
+    var queued: Bool { queuedAt != nil && !reviewed }
+    /// The photos that are not kept.
+    var extras: [Shot] { shots.filter { !kept.contains($0.id) } }
+    /// Photos that are always kept.
+    var protectedIDs: Set<String> { Set(shots.filter(\.protected).map(\.id)) }
+    /// Photos that can be cleared.
+    var clearable: [Shot] { shots.filter { !$0.protected } }
+    /// A lone photo has nothing to compare, and a group of protected photos has nothing to
+    /// clear, so neither joins the review queue.
+    var needsReview: Bool { !reviewed && queuedAt == nil && shots.count > 1 && !clearable.isEmpty }
 }
 enum PhotoGrouping {
     /// Clusters and merges a finished scan away from the main actor.
@@ -131,7 +153,8 @@ enum PhotoGrouping {
                     reviewed: true, manuallyEdited: prior.manuallyEdited, ai: keepsBest ? prior.ai : nil)
             }
             return PhotoGroup(
-                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: pick.id, kept: [pick.id],
+                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: pick.id,
+                kept: Set(shots.filter(\.protected).map(\.id)).union([pick.id]),
                 localConfidence: pick.confidence, localReasons: pick.reasons)
         }
     }
@@ -141,9 +164,52 @@ struct PendingDeletion: Codable, Sendable {
     let kept: Set<String>
     let removed: [String]
 }
+/// Photos Pixora has deleted from the library, added up over every deletion.
+struct ClearedTotals: Codable, Sendable, Equatable {
+    var photos = 0
+    var bytes: Int64 = 0
+}
+/// What one Delete did, shown right after it.
+struct DeletionSummary: Identifiable, Sendable, Equatable {
+    let id = UUID()
+    let photos: Int
+    let groups: Int
+    let bytes: Int64
+    let demo: Bool
+}
 struct SavedLibrary: Codable, Sendable {
     var groups: [PhotoGroup]
-    var pending: PendingDeletion?
+    /// Deletions sent to Photos and not yet confirmed, one per group.
+    var journal: [PendingDeletion]
+    var cleared = ClearedTotals()
+
+    init(
+        groups: [PhotoGroup], pending: PendingDeletion? = nil, journal: [PendingDeletion] = [],
+        cleared: ClearedTotals = ClearedTotals()
+    ) {
+        self.groups = groups
+        self.journal = journal + (pending.map { [$0] } ?? [])
+        self.cleared = cleared
+    }
+
+    private enum CodingKeys: String, CodingKey { case groups, journal, pending, cleared }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        groups = try container.decode([PhotoGroup].self, forKey: .groups)
+        // Versions before batch deletion saved at most one entry, as `pending`.
+        journal =
+            try container.decodeIfPresent([PendingDeletion].self, forKey: .journal)
+            ?? (try container.decodeIfPresent(PendingDeletion.self, forKey: .pending)).map { [$0] } ?? []
+        cleared = try container.decodeIfPresent(ClearedTotals.self, forKey: .cleared) ?? ClearedTotals()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(groups, forKey: .groups)
+        try container.encode(journal, forKey: .journal)
+        try container.encode(cleared, forKey: .cleared)
+    }
 }
 /// Every photo from the last scan, including ones with no match, so a new similarity
 /// level can regroup without reading Photos again. Saved apart from the review state,
@@ -160,4 +226,11 @@ enum AppFailure: LocalizedError {
 }
 func stableID(_ value: String) -> String {
     SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+}
+
+/// Switches for features that are built but not part of the current release.
+enum Features {
+    /// AI best-shot comparison. Off for the phase 1 beta: picks come from this iPhone only, and
+    /// no photo leaves it. The code stays for v1.1.
+    static let ai = false
 }
