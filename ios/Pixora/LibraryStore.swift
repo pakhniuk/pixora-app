@@ -17,11 +17,20 @@ import Photos
     @Published private(set) var cleared = ClearedTotals()
     /// The last Delete, shown until the person closes its summary.
     @Published var lastDeletion: DeletionSummary?
+    /// Photos kept on purpose in a clean-up section, so they stop showing there.
+    @Published private(set) var keptInCleanup: Set<String> = []
+    /// How many scanned photos the groups were last built from. When it differs from the scan,
+    /// a scan was interrupted before grouping, and the groups are rebuilt on launch.
+    private var groupedCount: Int?
     /// Groups decided or skipped on their own screens, most recent last, so Back can reopen them.
     /// Kept only while the app runs and cleared once their photos are deleted.
     @Published private(set) var history: [String] = []
     private var analysisTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
+    /// Set by Pause: the scan finishes with the photos read so far instead of reading the rest.
+    @Published private(set) var pausing = false
+    /// Photos a paused scan has not read yet, so Home can offer to continue. 0 after a full scan.
+    @Published private(set) var unscanned = 0
     private var generation = UUID()
     private var analysisRun = UUID()
     private let directory: URL
@@ -77,6 +86,9 @@ import Photos
                 groups = saved.groups
                 pending = saved.journal
                 cleared = saved.cleared
+                keptInCleanup = saved.keptInCleanup
+                groupedCount = saved.groupedCount
+                unscanned = saved.unscanned ?? 0
             }
             if let database {
                 if let data = try? Data(contentsOf: legacyIndexURL),
@@ -93,6 +105,7 @@ import Photos
         #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--ui-test-seed") { seedForUITests() }
         #endif
+        // Checks Photos first, so photos deleted meanwhile are dropped before any regrouping.
         measureSizes()
     }
 
@@ -100,46 +113,117 @@ import Photos
     /// away from the main actor. Favorites are read every time, since they change without a new
     /// scan. Protected photos are then kept in every group not finished yet.
     func measureSizes() {
-        guard !measuring, !scanning, PHPhotoLibrary.authorizationStatus(for: .readWrite) != .notDetermined else { return }
+        guard !measuring, !scanning else { return }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         let shots = scanned + groups.flatMap(\.shots)
         let all = Array(Set(shots.compactMap(\.assetIdentifier)))
-        guard !all.isEmpty else { return }
+        guard status != .notDetermined, !all.isEmpty else { return regroupIfBehind() }
         let files = Set(shots.filter { $0.assetIdentifier != nil && ($0.bytes == nil || $0.edited == nil) }.map(\.id))
         measuring = true
         let scanID = generation
         Task {
             defer { measuring = false }
             let details = await Task.detached(priority: .utility) { PhotoSizes.read(all, files: files) }.value
-            guard generation == scanID, !scanning, !details.isEmpty else { return }
-            var changed = Set<String>()
-            func updated(_ shot: Shot) -> Shot {
-                guard let detail = details[shot.id] else { return shot }
-                var copy = shot
-                copy.favorite = detail.favorite
-                if let bytes = detail.bytes { copy.bytes = bytes }
-                if let edited = detail.edited { copy.edited = edited }
-                if copy.favorite != shot.favorite || copy.bytes != shot.bytes || copy.edited != shot.edited {
-                    changed.insert(shot.id)
-                }
-                return copy
+            let accessible = await Task.detached(priority: .utility) { PhotoSizes.accessibleCount() }.value
+            guard generation == scanID, !scanning else { return }
+            // Photos only answers for photos it can show, so a photo missing from the answer was
+            // deleted, or is no longer in the photos Pixora may see. Never inferred without access.
+            if status == .authorized || status == .limited {
+                removeMissing(Set(shots.filter { $0.assetIdentifier != nil }.map(\.id)).subtracting(details.keys))
             }
-            scanned = scanned.map(updated)
-            for index in groups.indices { groups[index].shots = groups[index].shots.map(updated) }
-            applyProtection()
-            guard !changed.isEmpty else { return }
-            save()
-            let rows = scanned.filter { changed.contains($0.id) }
-            if let database {
-                await Task.detached(priority: .utility) { try? database.save(rows) }.value
+            if status == .authorized || status == .limited {
+                // Photos not read yet: a scan paused or closed early, or photos taken since.
+                unscanned = max(0, accessible - scanned.count)
+            }
+            if !details.isEmpty {
+                let changed = apply(details)
+                let rows = scanned.filter { changed.contains($0.id) }
+                if !rows.isEmpty, let database {
+                    await Task.detached(priority: .utility) { try? database.save(rows) }.value
+                }
+            }
+            regroupIfBehind()
+        }
+    }
+
+    /// Drops photos that are gone from Photos, for example deleted in the Photos app or by an
+    /// earlier version of Pixora, from the scan, every group and every section. A group left
+    /// with nothing to decide is finished or removed. Waits while a deletion needs verifying,
+    /// because its journal describes the groups as they were.
+    func removeMissing(_ ids: Set<String>) {
+        guard !ids.isEmpty, pending.isEmpty, !deleting, !scanning else { return }
+        forget(ids)
+        for id in ids { previews.remove(id: id) }
+        for index in groups.indices.reversed() where groups[index].shots.contains(where: { ids.contains($0.id) }) {
+            groups[index].shots.removeAll { ids.contains($0.id) }
+            let remaining = Set(groups[index].shots.map(\.id))
+            guard let first = groups[index].shots.first else {
+                groups.remove(at: index)
+                continue
+            }
+            groups[index].kept.formIntersection(remaining)
+            if !remaining.contains(groups[index].bestID) {
+                groups[index].bestID = first.id
+                groups[index].ai = nil
+            }
+            if groups[index].needsReview && groups[index].kept.isEmpty {
+                // The suggestion was deleted: suggest another rather than clearing the whole group.
+                groups[index].kept = groups[index].protectedIDs.union([groups[index].bestID])
+            }
+            if groups[index].cleanup == nil && groups[index].queued && groups[index].extras.isEmpty {
+                groups[index].queuedAt = nil
+                groups[index].reviewed = true
             }
         }
+        dropIdleCleanup()
+        save()
+    }
+
+    /// A scan stopped before grouping, for example when the app was closed, leaves the groups
+    /// behind the scan. Rebuilds them from what was read, at the person's level.
+    func regroupIfBehind() {
+        guard !scanned.isEmpty, groupedCount != scanned.count else { return }
+        let level = UserDefaults.standard.string(forKey: "similarityLevel").flatMap(SimilarityLevel.init) ?? .standard
+        regroup(level: level)
+    }
+
+    /// Stores what Photos said about each photo on the scanned photos and on every group, then
+    /// keeps protected photos. Returns the IDs of photos whose details changed.
+    @discardableResult func apply(_ details: [String: PhotoSizes.Details]) -> Set<String> {
+        var changed = Set<String>()
+        func updated(_ shot: Shot) -> Shot {
+            guard let detail = details[shot.id] else { return shot }
+            var copy = shot
+            copy.favorite = detail.favorite
+            if let bytes = detail.bytes { copy.bytes = bytes }
+            if let edited = detail.edited { copy.edited = edited }
+            if !shot.isVideo, let screenshot = detail.screenshot { copy.screenshot = screenshot }
+            if copy.favorite != shot.favorite || copy.bytes != shot.bytes || copy.edited != shot.edited
+                || copy.screenshot != shot.screenshot
+            {
+                changed.insert(shot.id)
+            }
+            return copy
+        }
+        scanned = scanned.map(updated)
+        for index in groups.indices { groups[index].shots = groups[index].shots.map(updated) }
+        applyProtection()
+        if !changed.isEmpty { save() }
+        return changed
     }
 
     /// Favorites and edited photos are always kept. Adds them to every group not finished yet;
     /// a decided group left with nothing to clear is finished.
     func applyProtection() {
         var touched = false
-        for index in groups.indices where !groups[index].reviewed {
+        // A clean-up pick never holds a protected photo: it goes back to its section, unselected.
+        for index in groups.indices where groups[index].cleanup != nil && groups[index].shots.contains(where: \.protected) {
+            groups[index].shots.removeAll(where: \.protected)
+            if let first = groups[index].shots.first { groups[index].bestID = first.id }
+            touched = true
+        }
+        if touched { dropIdleCleanup() }
+        for index in groups.indices where !groups[index].reviewed && groups[index].cleanup == nil {
             let protected = groups[index].protectedIDs
             guard !protected.isSubset(of: groups[index].kept) else { continue }
             groups[index].kept.formUnion(protected)
@@ -159,7 +243,8 @@ import Photos
                 var copy = group
                 copy.shots = group.shots.map(\.withoutPrint)
                 return copy
-            }, journal: pending, cleared: cleared)
+            }, journal: pending, cleared: cleared, keptInCleanup: keptInCleanup, groupedCount: groupedCount,
+            unscanned: unscanned)
     }
     func persist() async throws {
         try await writer.writeNow(savedState)
@@ -186,6 +271,22 @@ import Photos
                     id: "seed-0", title: "Seeded group", shots: [shot("s1"), shot("s2")], bestID: "s1", kept: ["s1"]),
                 PhotoGroup(id: "seed-lone", title: "One of a kind", shots: [shot("s3")], bestID: "s3", kept: ["s3"]),
             ]
+            // One of each clean-up section. None has a Photos identifier, so nothing real is touched.
+            var screenshots = [shot("shot-1"), shot("shot-2")]
+            for index in screenshots.indices {
+                screenshots[index].screenshot = true
+                screenshots[index].bytes = 2_000_000
+            }
+            var video = shot("video-1")
+            video.duration = 95
+            video.bytes = 240_000_000
+            var blurry = shot("blurry-1")
+            blurry.screenshot = false
+            blurry.features = ShotFeatures(
+                quality: QualitySignals(sharpness: 1, exposure: 0.8, aesthetics: -0.9))
+            scanned = [shot("s1"), shot("s2"), shot("s3")] + screenshots + [video, blurry]
+            groupedCount = scanned.count
+            unscanned = 2_140
         }
     #endif
     func demo() {
@@ -199,6 +300,8 @@ import Photos
         generation = UUID()
         currentID = nil
         failureCount = 0
+        // The demo replaces the real groups, so a paused scan is started afresh afterwards.
+        unscanned = 0
         groups = [("By the lake", "lake"), ("Evening walk", "forest"), ("Mountain weekend", "mountain")].enumerated()
             .map { index, pair in
                 let signature = try! PhotoSignature.make(
@@ -233,12 +336,17 @@ import Photos
         let shots = scanned
         let previous = groups
         let scanID = generation
+        activity = "Finding similar photos"
         Task {
             let merged = await Task.detached(priority: .userInitiated) {
                 await PhotoGrouping.build(from: shots, previous: previous, level: level)
             }.value
+            if activity == "Finding similar photos" { activity = nil }
             guard generation == scanID, !scanning, !deleting else { return }
-            groups = merged
+            // Clean-up picks made while grouping ran are kept.
+            let similar = merged.filter { $0.cleanup == nil }
+            groups = similar + PhotoGrouping.carryCleanup(groups, shots: shots, similar: similar)
+            groupedCount = shots.count
             currentID = nil
             save()
         }
@@ -254,9 +362,11 @@ import Photos
         failureCount = 0
         let scanID = UUID()
         generation = scanID
+        pausing = false
         scanTask = Task {
             defer {
                 scanning = false
+                pausing = false
                 activity = nil
             }
             do {
@@ -267,7 +377,8 @@ import Photos
                 // Every frame of a burst is a candidate; by default Photos returns only the pick.
                 options.includeAllBurstAssets = true
                 let assets = PHAsset.fetchAssets(with: .image, options: options)
-                guard assets.count > 0 else {
+                let videos = PHAsset.fetchAssets(with: .video, options: options)
+                guard assets.count + videos.count > 0 else {
                     throw AppFailure.message(
                         "No accessible photos yet. Choose photos in iPhone Settings, or try the demo.")
                 }
@@ -278,10 +389,12 @@ import Photos
                 let known = try database.editDates()
                 var seen = Set<String>()
                 var todo: [Int] = []
+                var screenshots = Set<String>()
                 for index in 0..<assets.count {
                     let asset = assets.object(at: index)
                     let id = stableID(asset.localIdentifier)
                     seen.insert(id)
+                    if asset.mediaSubtypes.contains(.photoScreenshot) { screenshots.insert(id) }
                     // A photo analysed before and not edited since is reused as it is.
                     if let stored = known[id], stored == asset.modificationDate?.timeIntervalSinceReferenceDate {
                         continue
@@ -297,9 +410,11 @@ import Photos
                 do {
                     // Photos stored on the iPhone come first. Photos only in iCloud wait for a second
                     // pass, so a slow download never holds up the rest of the library.
-                    for network in [false, true] {
+                    for network in [false, true] where !pausing {
                         let indices = network ? inCloud : todo
                         guard !indices.isEmpty else { continue }
+                        // Downloads heat the iPhone, so fewer run at once.
+                        let width = network ? ScanWorker.cloudWidth : ScanWorker.width
                         try await withThrowingTaskGroup(of: ScanWorker.Outcome.self) { group in
                             var next = 0
                             var done = 0
@@ -309,7 +424,7 @@ import Photos
                                 group.addTask { await ScanWorker.analyse(asset, index: index, network: network) }
                                 next += 1
                             }
-                            while next < min(ScanWorker.width, indices.count) { start() }
+                            while next < min(width, indices.count) { start() }
                             while let outcome = try await group.next() {
                                 try Task.checkCancellation()
                                 done += 1
@@ -321,6 +436,8 @@ import Photos
                                     analysed += 1
                                 case .failure(let error) where error is PhotoLibrary.NotDownloaded:
                                     inCloud.append(outcome.index)
+                                case .failure where pausing:
+                                    break
                                 case .failure(let error) where error is CancellationError:
                                     throw CancellationError()
                                 case .failure:
@@ -334,8 +451,35 @@ import Photos
                                     network
                                     ? "Downloading from iCloud · \(done) of \(indices.count)"
                                     : "Finding similar photos · \(done) of \(indices.count)"
-                                if next < indices.count { start() }
+                                if pausing {
+                                    // Photos still in flight are dropped; the next scan reads them.
+                                    group.cancelAll()
+                                    activity = "Pausing · sorting the photos read so far"
+                                } else if next < indices.count {
+                                    start()
+                                }
                             }
+                        }
+                    }
+                    // Videos need no preview or analysis: only their length and size.
+                    var newVideos: [Int] = []
+                    for index in 0..<videos.count {
+                        let asset = videos.object(at: index)
+                        let id = stableID(asset.localIdentifier)
+                        seen.insert(id)
+                        if let stored = known[id], stored == asset.modificationDate?.timeIntervalSinceReferenceDate {
+                            continue
+                        }
+                        newVideos.append(index)
+                    }
+                    for (done, index) in newVideos.enumerated() where !pausing {
+                        try Task.checkCancellation()
+                        batch.append(ScanWorker.quickShot(videos.object(at: index), label: "Video \(index + 1)"))
+                        if batch.count >= Self.checkpointSize {
+                            try database.save(batch)
+                            batch.removeAll()
+                            activity = "Reading videos · \(done + 1) of \(newVideos.count)"
+                            await Task.yield()
                         }
                     }
                 } catch is CancellationError {
@@ -345,13 +489,22 @@ import Photos
                 }
                 try database.save(batch)
                 try database.remove(except: seen)
-                let shots = try await Task.detached(priority: .userInitiated) { try database.allShots() }.value
+                var shots = try await Task.detached(priority: .userInitiated) { try database.allShots() }.value
                 try Task.checkCancellation()
+                // Photos analysed before screenshots had their own section learn which they are.
+                var marked: [Shot] = []
+                for index in shots.indices where !shots[index].isVideo {
+                    let screenshot = screenshots.contains(shots[index].id)
+                    guard shots[index].screenshot != screenshot else { continue }
+                    shots[index].screenshot = screenshot
+                    marked.append(shots[index])
+                }
+                try database.save(marked)
                 guard generation == scanID, !shots.isEmpty else {
                     throw AppFailure.message("Photos could not be loaded. Your previous review is unchanged.")
                 }
                 lastScan = ScanSummary(
-                    photos: assets.count, analysed: analysed, skipped: skipped, seconds: Date().timeIntervalSince(started),
+                    photos: assets.count + videos.count, analysed: analysed, skipped: skipped, seconds: Date().timeIntervalSince(started),
                     fetchSeconds: fetchSeconds, analysisSeconds: analysisSeconds, inCloud: inCloud.count)
                 let previous = groups
                 let merged = await Task.detached(priority: .userInitiated) {
@@ -363,12 +516,18 @@ import Photos
                 pending = []
                 currentID = nil
                 scanned = shots
+                groupedCount = shots.count
                 save()
                 let referenced = Set(merged.flatMap(\.shots).map(\.id))
                 await Task.detached(priority: .utility) { [previews] in
                     previews.removeOrphans(keeping: referenced)
                 }.value
-                if skipped > 0 {
+                // Home offers Continue with this count; the next scan reads only these.
+                unscanned = pausing ? max(0, todo.count - analysed - skipped) : 0
+                save()
+                if pausing {
+                    // Pausing was the person's choice, so it needs no alert.
+                } else if skipped > 0 {
                     message =
                         "\(skipped) photos could not be downloaded and were skipped. Their originals were not changed."
                 } else if groups.isEmpty {
@@ -384,6 +543,14 @@ import Photos
         }
     }
     func cancelScan() { scanTask?.cancel() }
+    /// Pauses the scan: the photos read so far are sorted into groups and sections at once, and
+    /// Continue reads the rest. Progress lives in the scan database, so nothing waits in memory
+    /// and the app may close in between.
+    func pauseScan() {
+        guard scanning else { return }
+        pausing = true
+        activity = "Pausing · sorting the photos read so far"
+    }
     /// Forgets every scanned photo and group, so the next scan analyses the library from scratch.
     /// Photos themselves are not touched. Refused while a deletion still needs verifying,
     /// because its journal is the only record of what happened.
@@ -400,6 +567,8 @@ import Photos
             return
         }
         scanned = []
+        groupedCount = nil
+        unscanned = 0
         groups = []
         currentID = nil
         lastScan = nil
@@ -519,6 +688,7 @@ import Photos
     /// `kept` restores the choice from before a decision, for Undo; `open` shows the group's screen.
     func reopen(groupID: String, kept: Set<String>? = nil, open: Bool = true) {
         guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        if groups[index].cleanup != nil { return unqueue(groupID: groupID) }
         groups[index].queuedAt = nil
         groups[index].reviewed = false
         if let kept { groups[index].kept = kept.union(groups[index].protectedIDs) }
@@ -548,10 +718,12 @@ import Photos
     func goBack() {
         guard !deleting else { return }
         while let id = history.popLast() {
-            guard let index = groups.firstIndex(where: { $0.id == id }) else { continue }
+            // Check before changing anything: a group that could not be reviewed again keeps its state.
+            guard let index = groups.firstIndex(where: { $0.id == id }), groups[index].shots.count > 1,
+                !groups[index].clearable.isEmpty
+            else { continue }
             groups[index].queuedAt = nil
             groups[index].reviewed = false
-            guard groups[index].needsReview else { continue }
             currentID = id
             save()
             return
@@ -562,6 +734,7 @@ import Photos
     func unqueue(groupID: String) {
         guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID && $0.queued }) else { return }
         groups[index].queuedAt = nil
+        dropIdleCleanup()
         save()
     }
 
@@ -606,9 +779,11 @@ import Photos
         }
         var deleted = 0
         var freed: Int64 = 0
+        var gone = Set<String>()
         for group in batch {
             guard let index = groups.firstIndex(where: { $0.id == group.id }) else { continue }
             let extras = groups[index].extras
+            gone.formUnion(extras.map(\.id))
             deleted += extras.count
             freed += extras.bytes
             for shot in extras { previews.remove(id: shot.id) }
@@ -625,6 +800,7 @@ import Photos
             groups[index].reviewed = true
         }
         pending = []
+        forget(gone)
         if !real.isEmpty {
             cleared.photos += deleted
             cleared.bytes += freed
@@ -637,48 +813,6 @@ import Photos
         return deleted
     }
 
-    /// Deletes one group's extras straight away.
-    func finish(groupID: String, kept: Set<String>) async throws {
-        guard pending.isEmpty else {
-            throw AppFailure.message("A previous deletion needs verification. Scan Photos again before continuing.")
-        }
-        guard !deleting, let index = groups.firstIndex(where: { $0.id == groupID && !$0.reviewed }), !kept.isEmpty,
-            kept.isSubset(of: Set(groups[index].shots.map(\.id)))
-        else { throw AppFailure.message("Select at least one photo to keep.") }
-        pause()
-        deleting = true
-        defer { deleting = false }
-        var snapshot = groups[index]
-        snapshot.kept = kept
-        let extras = snapshot.shots.filter { !kept.contains($0.id) }
-        if !extras.isEmpty && !snapshot.isDemo {
-            pending = [PendingDeletion(groupID: groupID, kept: kept, removed: extras.map(\.id))]
-            do { try await persist() } catch {
-                pending = []
-                throw error
-            }
-            do { try await PhotoLibrary.delete(group: snapshot, removed: extras) } catch {
-                pending = []
-                save()
-                throw error
-            }
-            for shot in extras { previews.remove(id: shot.id) }
-            groups[index].shots.removeAll { !kept.contains($0.id) }
-            if !kept.contains(groups[index].bestID) {
-                groups[index].bestID = groups[index].shots[0].id
-                groups[index].ai = nil
-            }
-        }
-        groups[index].kept = kept
-        groups[index].reviewed = true
-        pending = []
-        let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
-        currentID = remaining.first(where: \.needsReview)?.id
-        do { try await persist() } catch {
-            message =
-                "The Photos change finished, but review progress could not be saved. Reopen the app to recover it."
-        }
-    }
     /// The folder holds re-creatable previews, and review state that only makes sense with them.
     /// The flag can be lost when a folder is restored or moved, so it is set on every launch.
     private func excludeFromBackup() {
@@ -710,6 +844,7 @@ import Photos
     /// Applies the journal once PhotoKit has said which of the groups' photos still exist.
     func resolvePending(present: Set<String>) {
         guard !pending.isEmpty else { return }
+        forget(Set(pending.flatMap(\.removed)).subtracting(present))
         for entry in pending {
             guard let index = groups.firstIndex(where: { $0.id == entry.groupID }) else { continue }
             groups[index].shots.removeAll { entry.removed.contains($0.id) && !present.contains($0.id) }
@@ -729,8 +864,104 @@ import Photos
             if !done { groups[index].queuedAt = nil }
         }
         pending = []
+        dropIdleCleanup()
         save()
         previews.removeOrphans(keeping: Set(groups.flatMap(\.shots).map(\.id)))
+    }
+}
+
+// MARK: Clean-up sections
+
+extension LibraryStore {
+    /// Photos and videos the section offers, in its order: protected ones, ones kept on purpose
+    /// and ones already picked are left out. Blurry and dark photos only count when no similar
+    /// photo can replace them; those are cleared in their group.
+    func candidates(_ kind: CleanupKind) -> [Shot] {
+        let picked = Set(groups.filter { $0.cleanup != nil }.flatMap(\.shots).map(\.id))
+        let open = scanned.filter { !$0.protected && !keptInCleanup.contains($0.id) && !picked.contains($0.id) }
+        switch kind {
+        case .screenshots:
+            return open.filter { !$0.isVideo && $0.screenshot == true }
+                .sorted { ($0.created ?? .distantPast) < ($1.created ?? .distantPast) }
+        case .videos:
+            return open.filter(\.isVideo).sorted { ($0.bytes ?? 0) > ($1.bytes ?? 0) }
+        case .lowQuality:
+            let grouped = Set(groups.filter { $0.cleanup == nil && $0.shots.count > 1 }.flatMap(\.shots).map(\.id))
+            return open.filter { LowQuality.isPoor($0) && !grouped.contains($0.id) }
+                .sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
+        }
+    }
+
+    /// How many photos of this kind were kept on purpose, so they can be shown again.
+    func keptCount(_ kind: CleanupKind) -> Int {
+        let ids = keptInCleanup
+        guard !ids.isEmpty else { return 0 }
+        return scanned.filter { ids.contains($0.id) && kind.matches($0) }.count
+    }
+
+    /// Moves the chosen photos of a section to Ready to clear, where they are deleted together
+    /// with the decided groups. Nothing is deleted yet.
+    func clear(_ ids: Set<String>, in kind: CleanupKind) {
+        guard !deleting, !ids.isEmpty else { return }
+        let chosen = candidates(kind).filter { ids.contains($0.id) }
+        guard let first = chosen.first else { return }
+        if let index = groups.firstIndex(where: { $0.cleanup == kind && $0.queued }) {
+            groups[index].shots += chosen
+        } else {
+            groups.removeAll { $0.cleanup == kind }
+            groups.append(
+                PhotoGroup(
+                    id: "cleanup-\(kind.rawValue)", title: kind.title, shots: chosen, bestID: first.id, kept: [],
+                    queuedAt: Date(), cleanup: kind))
+        }
+        save()
+    }
+
+    /// Keeps the chosen photos: they stay in Photos and stop showing in their section.
+    func keep(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        keptInCleanup.formUnion(ids)
+        save()
+    }
+
+    /// Shows the photos kept on purpose in this section again.
+    func showKeptAgain(_ kind: CleanupKind) {
+        let ids = Set(scanned.filter { keptInCleanup.contains($0.id) && kind.matches($0) }.map(\.id))
+        keptInCleanup.subtract(ids)
+        save()
+    }
+
+    /// A clean-up pick exists only while it waits to be deleted.
+    func dropIdleCleanup() {
+        groups.removeAll { $0.cleanup != nil && (!$0.queued || $0.shots.isEmpty) }
+    }
+
+    /// Forgets photos that were deleted, so no section or regroup shows them again.
+    func forget(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        let wasGrouped = groupedCount == scanned.count
+        scanned.removeAll { ids.contains($0.id) }
+        if wasGrouped { groupedCount = scanned.count }
+        keptInCleanup.subtract(ids)
+        try? database?.remove(ids: ids)
+    }
+
+    /// After the person changes access in Settings, Home shows the right option at once.
+    func refreshAccess() {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .authorized || status == .limited { limited = status == .limited }
+        // Photos deleted in the Photos app while Pixora was in the background disappear here too.
+        measureSizes()
+    }
+}
+
+extension CleanupKind {
+    func matches(_ shot: Shot) -> Bool {
+        switch self {
+        case .screenshots: !shot.isVideo && shot.screenshot == true
+        case .videos: shot.isVideo
+        case .lowQuality: LowQuality.isPoor(shot)
+        }
     }
 }
 
@@ -785,6 +1016,9 @@ enum ScanWorker {
     /// Photos analysed at the same time. Vision and Photos each use their own threads,
     /// so a few in flight keep both busy without holding many previews in memory.
     static let width = 4
+    /// Photos downloaded from iCloud at the same time. Lower, because downloads and decoding
+    /// full photos keep the radio and processor busy and warm the iPhone.
+    static let cloudWidth = 2
 
     struct Outcome: Sendable {
         let index: Int
@@ -793,7 +1027,30 @@ enum ScanWorker {
         let analysis: TimeInterval
     }
 
+    /// A screenshot or video, read without a preview: they are not compared with other photos,
+    /// so they need no feature print or quality signals.
+    static func quickShot(_ asset: PHAsset, label: String) -> Shot {
+        let aspect = asset.pixelHeight > 0 ? Double(asset.pixelWidth) / Double(asset.pixelHeight) : 1
+        var shot = Shot(
+            id: stableID(asset.localIdentifier), assetIdentifier: asset.localIdentifier, label: label,
+            created: asset.creationDate, modified: asset.modificationDate,
+            signature: PhotoSignature(hash: 0, colors: [], aspect: aspect, sharpness: 0), demoImage: nil)
+        let resources = PHAssetResource.assetResources(for: asset)
+        shot.bytes = PhotoSizes.bytes(resources)
+        shot.favorite = asset.isFavorite
+        shot.edited = PhotoSizes.isEdited(resources)
+        if asset.mediaType == .video {
+            shot.duration = asset.duration
+        } else {
+            shot.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
+        }
+        return shot
+    }
+
     static func analyse(_ asset: PHAsset, index: Int, network: Bool) async -> Outcome {
+        if asset.mediaSubtypes.contains(.photoScreenshot) {
+            return Outcome(index: index, result: .success(quickShot(asset, label: "Screenshot \(index + 1)")), fetch: 0, analysis: 0)
+        }
         let begun = Date()
         var read = begun
         do {
@@ -813,10 +1070,8 @@ enum ScanWorker {
                 created: asset.creationDate, modified: asset.modificationDate, signature: signature, demoImage: nil,
                 features: features)
             let resources = PHAssetResource.assetResources(for: asset)
-            let bytes = resources.reduce(Int64(0)) {
-                $0 + (($1.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0)
-            }
-            shot.bytes = bytes > 0 ? bytes : nil
+            shot.bytes = PhotoSizes.bytes(resources)
+            shot.screenshot = false
             shot.favorite = asset.isFavorite
             shot.edited = PhotoSizes.isEdited(resources)
             return Outcome(

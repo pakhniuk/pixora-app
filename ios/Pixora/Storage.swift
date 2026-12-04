@@ -10,9 +10,10 @@ enum PhotoSizes {
         /// Nil when the photo's files were not read this time.
         var bytes: Int64? = nil
         var edited: Bool? = nil
+        var screenshot: Bool? = nil
     }
 
-    /// Reads whether each photo is a favorite, and for the IDs in `files` also its size and
+    /// Reads whether each photo is a favorite or a screenshot, and for the IDs in `files` also its size and
     /// whether it was edited, which needs its file list. Keyed by shot ID; photos that are gone
     /// are left out.
     static func read(_ identifiers: [String], files: Set<String>) -> [String: Details] {
@@ -24,18 +25,32 @@ enum PhotoSizes {
             found.enumerateObjects { asset, _, _ in
                 let id = stableID(asset.localIdentifier)
                 var detail = Details(favorite: asset.isFavorite)
+                detail.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
                 if files.contains(id) {
                     let resources = PHAssetResource.assetResources(for: asset)
-                    let bytes = resources.reduce(Int64(0)) { total, resource in
-                        total + ((resource.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0)
-                    }
-                    detail.bytes = bytes > 0 ? bytes : nil
+                    detail.bytes = bytes(resources)
                     detail.edited = isEdited(resources)
                 }
                 details[id] = detail
             }
         }
         return details
+    }
+
+    /// How many photos and videos a scan reads: the same fetch as the scan, burst frames included.
+    static func accessibleCount() -> Int {
+        let options = PHFetchOptions()
+        options.includeAllBurstAssets = true
+        return PHAsset.fetchAssets(with: .image, options: options).count
+            + PHAsset.fetchAssets(with: .video, options: options).count
+    }
+
+    /// The size of all of a photo's or video's files.
+    static func bytes(_ resources: [PHAssetResource]) -> Int64? {
+        let total = resources.reduce(Int64(0)) { total, resource in
+            total + ((resource.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0)
+        }
+        return total > 0 ? total : nil
     }
 
     /// Photos keeps the edit recipe next to an edited photo, so it can be undone.

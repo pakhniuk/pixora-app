@@ -40,7 +40,8 @@ struct GroupStatusCard: View {
                 Button {
                     store.reopen(groupID: group.id)
                 } label: {
-                    Text(group.queued ? "Change" : "Review again").tapTarget(width: 44)
+                    Text(group.cleanup != nil ? "Put back" : group.queued ? "Change" : "Review again")
+                        .tapTarget(width: 44)
                 }
                     .font(.subheadline.weight(.semibold)).disabled(store.deleting)
                     .accessibilityIdentifier("reopen-\(group.id)")

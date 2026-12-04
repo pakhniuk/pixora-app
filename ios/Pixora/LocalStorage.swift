@@ -82,6 +82,26 @@ final class PreviewStore: @unchecked Sendable {
         return prepared
     }
 
+    func cachedThumbnail(for shot: Shot) -> UIImage? {
+        decoded.object(forKey: ("thumb|" + cacheKey(for: shot)) as NSString) ?? cachedImage(for: shot)
+    }
+
+    /// A small preview straight from Photos, cached in memory only. Demo photos and photos
+    /// Photos cannot find fall back to the large preview.
+    func thumbnail(for shot: Shot) async -> UIImage {
+        if let cached = cachedThumbnail(for: shot) { return cached }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited, shot.demoImage == nil,
+            let identifier = shot.assetIdentifier,
+            let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject,
+            let image = try? await PhotoLibrary.preview(asset, side: 300)
+        else { return await self.image(for: shot) }
+        let prepared = image.preparingForDisplay() ?? image
+        let cost = Int(prepared.size.width * prepared.size.height * prepared.scale * prepared.scale) * 4
+        decoded.setObject(prepared, forKey: ("thumb|" + cacheKey(for: shot)) as NSString, cost: cost)
+        return prepared
+    }
+
     /// Reads a preview from Photos again when its cached copy was removed, for example
     /// when a looser similarity level brings a lone photo into a group.
     private func refetch(_ shot: Shot) async -> Data? {

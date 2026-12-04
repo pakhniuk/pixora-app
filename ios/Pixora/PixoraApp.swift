@@ -27,13 +27,16 @@ struct PrimaryButton: ButtonStyle {
     var body: some Scene {
         WindowGroup {
             RootView().environmentObject(store).tint(.ink).preferredColorScheme(.light)
-                .onChange(of: phase) { _, value in if value != .active { store.pause() } }
+                .onChange(of: phase) { _, value in
+                    if value == .active { store.refreshAccess() } else { store.pause() }
+                }
                 .task { store.recover() }
         }
     }
 }
 struct RootView: View {
     @EnvironmentObject private var store: LibraryStore
+    @Environment(\.openURL) private var openURL
     // Off until the person agrees: photos must not reach a third-party AI without consent
     // (App Store guideline 5.1.2(i)). A new key, so devices that saved the old default start off too.
     @AppStorage("automaticAIConsented") private var automatic = false
@@ -122,10 +125,19 @@ struct RootView: View {
                     Button {
                         store.scan(automatic: Features.ai && automatic, backend: backend, level: level)
                     } label: {
-                        Label(
-                            store.groups.isEmpty ? "Choose Photos" : "Scan Photos again",
-                            systemImage: "photo.badge.plus")
-                    }.buttonStyle(PrimaryButton()).disabled(store.scanning)
+                        if store.unscanned > 0 {
+                            Label("Continue scan · \(store.unscanned.formatted()) left", systemImage: "play.fill")
+                        } else {
+                            Label(
+                                store.groups.isEmpty ? "Choose Photos" : "Scan Photos again",
+                                systemImage: "photo.badge.plus")
+                        }
+                    }.buttonStyle(PrimaryButton()).disabled(store.scanning).accessibilityIdentifier("scan-photos")
+                    if store.unscanned > 0 && !store.scanning {
+                        Text("Pixora has not read these photos yet; the ones already read are sorted below. Photos only in iCloud download as they are read, so continue on Wi-Fi, ideally with the iPhone charging.")
+                            .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("scan-paused")
+                    }
                     if Features.ai {
                         Toggle("Automatically analyze with AI", isOn: $automatic).font(.subheadline)
                         Text(
@@ -159,6 +171,13 @@ struct RootView: View {
                                 }
                             }
                         }.font(.subheadline).accessibilityIdentifier("manage-selection")
+                        // iOS asks only once, so full access is granted in Settings.
+                        Button("Allow access to all photos") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }.font(.subheadline).accessibilityIdentifier("full-access")
+                        Text(
+                            "Pixora sees only the photos you chose. In Settings, choose Photos › Full Access to sort your whole library."
+                        ).font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }.padding(20).background(Color.soft, in: RoundedRectangle(cornerRadius: 22))
                 if let summary = store.lastScan, !store.scanning {
@@ -167,23 +186,40 @@ struct RootView: View {
                 }
                 if let bytes = store.libraryBytes, !store.scanning {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Your \(store.scanned.count) photos take \(PhotoSizes.text(bytes))").font(.subheadline.weight(.medium))
+                        let videos = store.scanned.filter(\.isVideo).count
+                        let photos = store.scanned.count - videos
+                        Text(
+                            videos > 0
+                                ? "Your \(photos) photos and \(videos) videos take \(PhotoSizes.text(bytes))"
+                                : "Your \(photos) photos take \(PhotoSizes.text(bytes))"
+                        ).font(.subheadline.weight(.medium))
                         Text("Original size. With Optimize iPhone Storage on, part of it is in iCloud.")
                             .font(.caption).foregroundStyle(Color.muted)
                     }.accessibilityElement(children: .combine).accessibilityIdentifier("library-size")
                 }
                 if let activity = store.activity {
-                    HStack {
-                        ProgressView()
-                        Text(activity).font(.caption)
-                        Spacer()
-                        Button(store.scanning ? "Cancel" : "Pause") {
-                            if store.scanning { store.cancelScan() } else { store.pause() }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            ProgressView()
+                            Text(activity).font(.caption)
+                            Spacer()
+                            Button("Pause") {
+                                if store.scanning { store.pauseScan() } else { store.pause() }
+                            }.disabled(store.pausing).accessibilityIdentifier("pause-scan")
+                            .accessibilityHint(store.scanning ? "Sorts the photos read so far now. Continue reads the rest later." : "")
+                        }
+                        if store.scanning && activity.hasPrefix("Downloading from iCloud") {
+                            Text("Photos on this iPhone are already read. Downloading the rest from iCloud can take long and warm the iPhone; tap Pause to sort what is read now and continue later.")
+                                .font(.caption2).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                        } else if store.scanning {
+                            Text("A large library takes a while, best with the iPhone charging. Keep Pixora open; if it closes, the next scan continues where this one stopped.")
+                                .font(.caption2).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }.padding().background(Color.soft, in: RoundedRectangle(cornerRadius: 16))
                 }
                 if !store.scanning {
                     if !store.queuedGroups.isEmpty { QueuedCard() }
+                    CleanupSection()
                     if !store.groups.isEmpty {
                         Picker("Groups", selection: $homeList) {
                             Text("To review \(store.pendingGroups.count)").tag(HomeList.review)
@@ -194,7 +230,7 @@ struct RootView: View {
                     if homeList != .review && !store.groups.isEmpty {
                         GroupStatusList(list: homeList)
                     } else if store.groups.isEmpty && !store.scanned.isEmpty {
-                        ScannedPhotosView(shots: store.scanned, level: level)
+                        ScannedPhotosView(shots: store.scanned.filter(\.groupable), level: level)
                     } else if store.groups.isEmpty {
                         Text("Keep the best.\nLet the rest go.").scaledFont(40, weight: .medium).fixedSize(horizontal: false, vertical: true).tracking(-0.5)
                         Text("One moment. A few similar shots.\nKeep your favorites and clear the extras.")

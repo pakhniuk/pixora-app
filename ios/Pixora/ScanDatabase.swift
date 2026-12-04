@@ -83,6 +83,14 @@ final class ScanDatabase: Sendable {
         }
     }
 
+    /// Removes deleted photos.
+    func remove(ids: Set<String>) throws {
+        guard !ids.isEmpty else { return }
+        try queue.write { db in
+            for id in ids { try db.execute(sql: "DELETE FROM shot WHERE id = ?", arguments: [id]) }
+        }
+    }
+
     func removeAll() throws {
         try queue.write { try $0.execute(sql: "DELETE FROM shot") }
     }

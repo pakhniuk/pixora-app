@@ -48,6 +48,28 @@ final class ScanDatabaseTests: XCTestCase {
         XCTAssertEqual(try database.allShots().map(\.id), ["b"])
     }
 
+    func testRemovingDeletedPhotosByID() throws {
+        let database = try ScanDatabase.inMemory()
+        try database.save([shot("a", modified: 1), shot("b", modified: 1), shot("c", modified: 1)])
+        try database.remove(ids: ["a", "c", "unknown"])
+        try database.remove(ids: [])
+        XCTAssertEqual(try database.allShots().map(\.id), ["b"])
+    }
+
+    func testScreenshotsAndVideosKeepWhatTheyAre() throws {
+        let database = try ScanDatabase.inMemory()
+        var screen = shot("screen", modified: 1, print: nil)
+        screen.screenshot = true
+        var clip = shot("clip", modified: 1, print: nil)
+        clip.duration = 12.5
+        try database.save([screen, clip])
+        let stored = Dictionary(uniqueKeysWithValues: try database.allShots().map { ($0.id, $0) })
+        XCTAssertEqual(stored["screen"]?.screenshot, true)
+        XCTAssertEqual(stored["clip"]?.duration, 12.5)
+        XCTAssertEqual(stored["clip"]?.isVideo, true)
+        XCTAssertEqual(stored["clip"]?.groupable, false)
+    }
+
     @MainActor func testOldScanIndexIsImportedOnce() throws {
         let directory = try makeTemporaryDirectory()
         let legacy = directory.appendingPathComponent("scan-index.json")

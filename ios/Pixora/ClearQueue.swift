@@ -79,7 +79,7 @@ struct QueuedListView: View {
                 ForEach(store.queuedGroups) { group in
                     Section {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
+                            LazyHStack(spacing: 8) {
                                 ForEach(group.shots) { shot in
                                     let kept = group.kept.contains(shot.id)
                                     PreviewImage(shot: shot, contentMode: .fill).frame(width: 72, height: 88).clipped()
@@ -94,7 +94,9 @@ struct QueuedListView: View {
                                 }
                             }
                         }
-                        Button("Put back for review") { store.unqueue(groupID: group.id) }
+                        Button(group.cleanup == nil ? "Put back for review" : "Put back") {
+                            store.unqueue(groupID: group.id)
+                        }
                     } header: {
                         Text(group.kept.isEmpty ? "\(group.title) · clear all \(group.extras.count)" : "\(group.title) · keep \(group.kept.count), clear \(group.extras.count)")
                     }

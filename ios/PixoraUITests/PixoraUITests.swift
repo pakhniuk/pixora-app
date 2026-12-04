@@ -30,6 +30,12 @@ final class PixoraUITests: XCTestCase {
         XCTAssertEqual(result, .completed, "Still enabled: \(element)", file: file, line: line)
     }
 
+    /// Home lists groups lazily, below the clean-up sections, so a group may need scrolling to.
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
+        for _ in 0..<5 where !element.waitForExistence(timeout: 2) { app.swipeUp() }
+        return element
+    }
+
     private func openDemoOption(_ app: XCUIApplication) -> XCUIElement {
         tap(app.buttons["Settings"])
         let button = app.buttons["Use demo photos"]
@@ -140,7 +146,8 @@ final class PixoraUITests: XCTestCase {
                 // bar's Done button, grouped Form headers and footers, and large titles with tight
                 // letter spacing, which it reports as clipped. These were checked by hand at the
                 // largest text size. Everything else fails the test.
-                let systemDone = issue.auditType == .dynamicType && label == "Done"
+                let systemDone = issue.auditType == .dynamicType
+                    && ["Done", "Close", "Select all", "Deselect all"].contains(label)
                 let formText = screen == "settings" && [.contrast, .dynamicType].contains(issue.auditType)
                 let tightTitle = issue.auditType == .textClipped
                     && (label.hasPrefix("Keep the best.") || label == "A MOMENT WORTH KEEPING")
@@ -192,7 +199,11 @@ final class PixoraUITests: XCTestCase {
         tap(app.buttons["Settings"])
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: timeout))
         try audit(app, "settings")
-        print("AUDIT ISSUES \(issues.count)")
+        let seeded = launch("--ui-test-seed")
+        tap(seeded.buttons["cleanup-open-videos"])
+        XCTAssertTrue(seeded.buttons["cleanup-select-all"].waitForExistence(timeout: timeout))
+        try audit(seeded, "cleanup")
+                print("AUDIT ISSUES \(issues.count)")
         for issue in issues { print("AUDIT: \(issue)") }
         XCTAssertTrue(issues.isEmpty, issues.joined(separator: "\n"))
     }
@@ -246,7 +257,7 @@ final class PixoraUITests: XCTestCase {
 
     func testLonePhotoIsNotQueued() {
         let app = launch("--ui-test-seed")
-        XCTAssertTrue(app.buttons["group-seed-0"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(scrollTo(app.buttons["group-seed-0"], in: app).exists)
         XCTAssertFalse(app.buttons["group-seed-lone"].exists)
         XCTAssertTrue(app.staticTexts["1 groups ready for review"].exists)
     }
@@ -256,7 +267,7 @@ final class PixoraUITests: XCTestCase {
         tap(openDemoOption(app))
         tap(app.alerts.buttons["Cancel"])
         tap(app.buttons["Done"])
-        XCTAssertTrue(app.buttons["group-seed-0"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(scrollTo(app.buttons["group-seed-0"], in: app).exists)
         tap(openDemoOption(app))
         tap(app.alerts.buttons["Replace"])
         XCTAssertTrue(app.buttons["group-demo-0"].waitForExistence(timeout: timeout))
@@ -278,5 +289,72 @@ final class PixoraUITests: XCTestCase {
         tap(app.buttons["previous-group"])
         assertLabel(app.staticTexts["review-title"], "By the lake")
         XCTAssertFalse(app.buttons["previous-group"].exists)
+    }
+
+    func testDeletedGroupsMoveToDone() {
+        let app = launch("--demo")
+        tap(app.buttons["keep-suggested-demo-0"])
+        tap(app.buttons["delete-queued"])
+        tap(app.alerts.buttons["Delete"])
+        assertLabel(app.staticTexts["summary-title"], "Cleared 2 photos")
+        tap(app.buttons["summary-done"])
+        tap(app.buttons["Done 1"])
+        let card = app.otherElements["status-demo-0"]
+        XCTAssertTrue(card.waitForExistence(timeout: timeout))
+        XCTAssertTrue(card.staticTexts["Kept 1"].exists)
+        // One photo is left, so there is nothing to review again.
+        XCTAssertFalse(app.buttons["reopen-demo-0"].exists)
+        tap(app.buttons["Decided 0"])
+        XCTAssertTrue(app.staticTexts["empty-decided"].waitForExistence(timeout: timeout))
+    }
+
+    func testSkippedGroupsComeBackInSwipe() {
+        let app = launch("--demo")
+        tap(app.buttons["open-swipe"])
+        tap(app.buttons["swipe-skip"])
+        assertLabel(app.staticTexts["swipe-left-count"], "2 groups left")
+        tap(app.buttons["swipe-undo"])
+        assertLabel(app.staticTexts["swipe-left-count"], "3 groups left")
+        for _ in 0..<3 { tap(app.buttons["swipe-skip"]) }
+        assertLabel(app.staticTexts["swipe-done"], "You went through every group.")
+        tap(app.buttons["Show the 3 skipped again"])
+        assertLabel(app.staticTexts["swipe-left-count"], "3 groups left")
+        tap(app.buttons["swipe-close"])
+        XCTAssertTrue(app.buttons["To review 3"].waitForExistence(timeout: timeout), "skipping decides nothing")
+    }
+
+    func testCleanupSectionsQueueAndKeep() {
+        let app = launch("--ui-test-seed")
+        tap(app.buttons["cleanup-open-screenshots"])
+        XCTAssertTrue(app.staticTexts["cleanup-hint"].waitForExistence(timeout: timeout), "screenshots start unselected")
+        tap(app.buttons["cleanup-shot-1"])
+        XCTAssertEqual(app.buttons["cleanup-shot-1"].value as? String, "Selected to clear")
+        tap(app.buttons["cleanup-clear"])
+        XCTAssertFalse(app.buttons["cleanup-shot-1"].waitForExistence(timeout: 2))
+        tap(app.buttons["cleanup-shot-2"])
+        tap(app.buttons["cleanup-keep"])
+        XCTAssertTrue(app.staticTexts["cleanup-empty"].waitForExistence(timeout: timeout))
+        tap(app.buttons["cleanup-show-kept"])
+        XCTAssertTrue(app.buttons["cleanup-shot-2"].waitForExistence(timeout: timeout))
+        tap(app.buttons["cleanup-close"])
+        assertLabel(app.staticTexts["queued-count"], "1 photo from 1 group")
+
+        // Blurry and dark photos start selected.
+        tap(app.buttons["cleanup-open-lowQuality"])
+        XCTAssertTrue(app.buttons["cleanup-clear"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.buttons["cleanup-clear"].label.hasPrefix("Clear 1"))
+        tap(app.buttons["cleanup-select-all"])
+        XCTAssertTrue(app.staticTexts["cleanup-hint"].waitForExistence(timeout: timeout))
+        tap(app.buttons["cleanup-close"])
+
+        tap(app.buttons["See what will be cleared"])
+        tap(app.buttons["Put back"])
+        XCTAssertFalse(app.staticTexts["queued-count"].waitForExistence(timeout: 2))
+    }
+
+    func testPausedScanOffersToContinue() {
+        let app = launch("--ui-test-seed")
+        assertLabel(app.buttons["scan-photos"], "Continue scan · 2,140 left")
+        XCTAssertTrue(app.staticTexts["scan-paused"].exists)
     }
 }

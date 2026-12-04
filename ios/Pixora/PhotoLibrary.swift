@@ -120,10 +120,6 @@ struct PhotoLibrary {
             return { manager.cancelImageRequest(requestID) }
         }
     }
-    static func delete(group: PhotoGroup, removed: [Shot]) async throws {
-        guard !group.kept.isEmpty else { throw AppFailure.message("Keep at least one photo.") }
-        try await delete([(group, removed)])
-    }
     /// Deletes the extras of several groups in one Photos change, so the person confirms once.
     static func delete(_ batch: [(group: PhotoGroup, removed: [Shot])]) async throws {
         // Revalidate every kept and removed original immediately before Apple's
