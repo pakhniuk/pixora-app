@@ -155,7 +155,8 @@ import XCTest
     func testAJournalThatClearedAWholeGroupRemovesIt() throws {
         var group = makeGroup("g1", ["a", "b"])
         group.queuedAt = Date()
-        let saved = SavedLibrary(groups: [group], journal: [PendingDeletion(groupID: "g1", kept: [], removed: ["a", "b"])])
+        let saved = SavedLibrary(
+            groups: [group], journal: [PendingDeletion(groupID: "g1", kept: [], removed: ["a", "b"])])
         try JSONEncoder().encode(saved).write(to: directory.appendingPathComponent("library.json"))
         let store = LibraryStore(directory: directory)
         store.resolvePending(present: [])
@@ -170,7 +171,9 @@ import XCTest
             return copy
         }
         let store = LibraryStore(directory: directory)
-        store.groups = [sized(makeGroup("g1", ["a", "b", "c"]), [10, 20, 30]), sized(makeGroup("g2", ["d", "e"]), [5, 7])]
+        store.groups = [
+            sized(makeGroup("g1", ["a", "b", "c"]), [10, 20, 30]), sized(makeGroup("g2", ["d", "e"]), [5, 7]),
+        ]
         XCTAssertEqual(store.suggestedBytes, 57)
         store.queue(groupID: "g1", kept: ["b"])
         XCTAssertEqual(store.queuedBytes, 40)
@@ -196,7 +199,10 @@ import XCTest
 
     func testDecidedAndDoneGroupsCanBeOpenedAgain() {
         let store = LibraryStore(directory: directory)
-        store.groups = [makeGroup("g1", ["a", "b"]), makeGroup("g2", ["c", "d"], reviewed: true), makeGroup("g3", ["e"], reviewed: true)]
+        store.groups = [
+            makeGroup("g1", ["a", "b"]), makeGroup("g2", ["c", "d"], reviewed: true),
+            makeGroup("g3", ["e"], reviewed: true),
+        ]
         store.queue(groupID: "g1", kept: ["b"])
         XCTAssertEqual(store.doneGroups.map(\.id), ["g2", "g3"])
         store.reopen(groupID: "g1")

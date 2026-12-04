@@ -29,13 +29,16 @@ import XCTest
         return shot
     }
 
-    private func photo(_ id: String, sharpness: Double, exposure: Double = 0.8, aesthetics: Double?, utility: Bool = false)
+    private func photo(
+        _ id: String, sharpness: Double, exposure: Double = 0.8, aesthetics: Double?, utility: Bool = false
+    )
         -> Shot
     {
         var shot = makeShot(id)
         shot.screenshot = false
         shot.features = ShotFeatures(
-            quality: QualitySignals(sharpness: sharpness, exposure: exposure, aesthetics: aesthetics, isUtility: utility))
+            quality: QualitySignals(
+                sharpness: sharpness, exposure: exposure, aesthetics: aesthetics, isUtility: utility))
         return shot
     }
 
@@ -56,7 +59,8 @@ import XCTest
         XCTAssertTrue(LowQuality.isPoor(photo("shaken", sharpness: 3.3, aesthetics: -0.85)))
         XCTAssertTrue(LowQuality.isPoor(photo("dark", sharpness: 4.7, exposure: 0, aesthetics: -0.57)))
         XCTAssertFalse(LowQuality.isPoor(photo("sharp", sharpness: 7, aesthetics: 0.5)))
-        XCTAssertFalse(LowQuality.isPoor(photo("soft but liked", sharpness: 2, aesthetics: 0.4)), "both signals must agree")
+        XCTAssertFalse(
+            LowQuality.isPoor(photo("soft but liked", sharpness: 2, aesthetics: 0.4)), "both signals must agree")
         XCTAssertFalse(LowQuality.isPoor(photo("dim but fine", sharpness: 3.3, exposure: 0, aesthetics: -0.03)))
         XCTAssertFalse(LowQuality.isPoor(photo("disliked but sharp", sharpness: 7, aesthetics: -0.6)))
         XCTAssertFalse(LowQuality.isPoor(photo("receipt", sharpness: 1, aesthetics: -0.9, utility: true)))
@@ -79,8 +83,9 @@ import XCTest
         screen.screenshot = true
         var clip = shot("clip")
         clip.duration = 10
-        XCTAssertEqual(PhotoGrouping.clusters(from: [shot("a"), shot("b"), screen, clip], level: .sameMoment)
-            .map { Set($0.map(\.id)) }, [["a", "b"]])
+        XCTAssertEqual(
+            PhotoGrouping.clusters(from: [shot("a"), shot("b"), screen, clip], level: .sameMoment)
+                .map { Set($0.map(\.id)) }, [["a", "b"]])
         XCTAssertTrue(PhotoGrouping.clusters(from: [screen, clip], level: .sameMoment).allSatisfy { $0.count < 2 })
     }
 
@@ -106,11 +111,12 @@ import XCTest
         var favorite = screenshot("favorite", day: 0)
         favorite.favorite = true
         let similar = [photo("blurry-in-group", sharpness: 1, aesthetics: -0.9), makeShot("twin")]
-        let store = try store(with: [
-            screenshot("new", day: 9), screenshot("old", day: 1), favorite,
-            video("small", bytes: 10), video("big", bytes: 900),
-            photo("blurry", sharpness: 1, aesthetics: -0.9), photo("fine", sharpness: 7, aesthetics: 0.5),
-        ] + similar)
+        let store = try store(
+            with: [
+                screenshot("new", day: 9), screenshot("old", day: 1), favorite,
+                video("small", bytes: 10), video("big", bytes: 900),
+                photo("blurry", sharpness: 1, aesthetics: -0.9), photo("fine", sharpness: 7, aesthetics: 0.5),
+            ] + similar)
         store.groups = [PhotoGroup(id: "g", title: "g", shots: similar, bestID: "twin", kept: ["twin"])]
         XCTAssertEqual(store.candidates(.screenshots).map(\.id), ["old", "new"], "oldest first, favorites left out")
         XCTAssertEqual(store.candidates(.videos).map(\.id), ["big", "small"], "largest first")

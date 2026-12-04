@@ -51,6 +51,36 @@
       "path": "GroupZoom.swift",
       "sourceTree": "<group>"
     },
+    "2DC3B4D630E6179DAD9233F8": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LibraryStore+AI.swift",
+      "sourceTree": "<group>"
+    },
+    "9D6157F4F7517AA7A68A92E5": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LibraryStore+Cleanup.swift",
+      "sourceTree": "<group>"
+    },
+    "DB536F609A7C3EB4FC648E50": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LibraryStore+Deletion.swift",
+      "sourceTree": "<group>"
+    },
+    "D45CB37EC8AAB41B8D9B7129": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LibraryStore+Review.swift",
+      "sourceTree": "<group>"
+    },
+    "6DCDE63C17F15A8FA9EEF87E": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "LibraryStore+Scan.swift",
+      "sourceTree": "<group>"
+    },
     "F697CD6B048455BA0C081F0D": {
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
@@ -103,6 +133,12 @@
       "isa": "PBXFileReference",
       "lastKnownFileType": "sourcecode.swift",
       "path": "ScanDatabase.swift",
+      "sourceTree": "<group>"
+    },
+    "2FDA53E14EEC50875F676323": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "ScanWorker.swift",
       "sourceTree": "<group>"
     },
     "E25905F6970DC0152D7F035C": {
@@ -170,6 +206,11 @@
         "3709D4988342F7AC3B76F929",
         "6561B33BF61E7A1578D14391",
         "35A0F5E309C2F56C0D089F35",
+        "2DC3B4D630E6179DAD9233F8",
+        "9D6157F4F7517AA7A68A92E5",
+        "DB536F609A7C3EB4FC648E50",
+        "D45CB37EC8AAB41B8D9B7129",
+        "6DCDE63C17F15A8FA9EEF87E",
         "F697CD6B048455BA0C081F0D",
         "8579CD6FFE6268464C41194D",
         "8BF4A28E43F6CF370D3EE1C2",
@@ -179,6 +220,7 @@
         "C2715D979705E9407AF02D55",
         "1855573C5204FDD3299B94A9",
         "5EB18FF6A667074093A5F270",
+        "2FDA53E14EEC50875F676323",
         "E25905F6970DC0152D7F035C",
         "E5E6DF3EA3D3155F5345D5EA",
         "17692FDB3DF7B37A889BDDDE",
@@ -438,6 +480,26 @@
       "isa": "PBXBuildFile",
       "fileRef": "35A0F5E309C2F56C0D089F35"
     },
+    "2D9ABAD7972BB5253CE83382": {
+      "isa": "PBXBuildFile",
+      "fileRef": "2DC3B4D630E6179DAD9233F8"
+    },
+    "04B2FB9B9C179407B7DD154E": {
+      "isa": "PBXBuildFile",
+      "fileRef": "9D6157F4F7517AA7A68A92E5"
+    },
+    "BA805241007C9D8150E7DC21": {
+      "isa": "PBXBuildFile",
+      "fileRef": "DB536F609A7C3EB4FC648E50"
+    },
+    "3A997BF72B0E1398C983E1DE": {
+      "isa": "PBXBuildFile",
+      "fileRef": "D45CB37EC8AAB41B8D9B7129"
+    },
+    "36900FB0DC41F118F50B50A7": {
+      "isa": "PBXBuildFile",
+      "fileRef": "6DCDE63C17F15A8FA9EEF87E"
+    },
     "5073AE994D3FCF72094C13BD": {
       "isa": "PBXBuildFile",
       "fileRef": "F697CD6B048455BA0C081F0D"
@@ -474,6 +536,10 @@
       "isa": "PBXBuildFile",
       "fileRef": "5EB18FF6A667074093A5F270"
     },
+    "A18825656BA4537584B8B3B3": {
+      "isa": "PBXBuildFile",
+      "fileRef": "2FDA53E14EEC50875F676323"
+    },
     "FCB63020AA0E5938608C9FF9": {
       "isa": "PBXBuildFile",
       "fileRef": "E25905F6970DC0152D7F035C"
@@ -502,6 +568,11 @@
         "17C81C0ED3349492BC87B588",
         "C9364AEB389329C145571724",
         "3C3111402D32BB8A22D4F13D",
+        "2D9ABAD7972BB5253CE83382",
+        "04B2FB9B9C179407B7DD154E",
+        "BA805241007C9D8150E7DC21",
+        "3A997BF72B0E1398C983E1DE",
+        "36900FB0DC41F118F50B50A7",
         "5073AE994D3FCF72094C13BD",
         "21E10A7E3DF3DD88B0AF542C",
         "E6CC8AB6B756DC3EA9F7B141",
@@ -511,6 +582,7 @@
         "025BD8F145DEB11C8BF024AA",
         "52429CA1ECD471AE2029EFC9",
         "B79C43A79A947C12E3A62B96",
+        "A18825656BA4537584B8B3B3",
         "FCB63020AA0E5938608C9FF9",
         "31A09502D4F1F1B1F3333315",
         "A4A28917D343E451219D188F",

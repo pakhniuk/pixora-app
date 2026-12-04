@@ -33,7 +33,7 @@ struct ReviewView: View {
                     } label: {
                         Text("Skip").tapTarget(width: 44)
                     }
-                        .accessibilityIdentifier("skip-group")
+                    .accessibilityIdentifier("skip-group")
                 }.font(.subheadline)
                 Text("\(group.shots.count) photos").font(.caption).foregroundStyle(Color.muted)
                 Text("A MOMENT WORTH KEEPING").font(.caption.weight(.semibold)).tracking(0.8)
@@ -67,15 +67,20 @@ struct ReviewView: View {
                                 Button {
                                     zooming = true
                                 } label: {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.subheadline.weight(.semibold))
-                                        .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(
+                                        .subheadline.weight(.semibold)
+                                    )
+                                    .frame(width: 44, height: 44).background(.regularMaterial, in: Circle())
                                 }.padding(12).accessibilityLabel("Zoom in").accessibilityIdentifier("zoom-open")
                             }
                         if shot.id == group.bestID && group.shots.count > 1 {
-                            Label(Features.ai && group.ai != nil || group.isDemo ? "Best shot" : "Suggested", systemImage: "sparkles")
-                                .font(.caption.weight(.semibold)).padding(10).background(
-                                    .regularMaterial, in: Capsule()
-                                ).padding(12)
+                            Label(
+                                Features.ai && group.ai != nil || group.isDemo ? "Best shot" : "Suggested",
+                                systemImage: "sparkles"
+                            )
+                            .font(.caption.weight(.semibold)).padding(10).background(
+                                .regularMaterial, in: Capsule()
+                            ).padding(12)
                         }
                     }.clipShape(RoundedRectangle(cornerRadius: 22))
                 }

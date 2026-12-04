@@ -59,7 +59,12 @@ struct GroupZoomView: View {
             .gesture(gestures(group))
             .onTapGesture(count: 2) {
                 withAnimation(.easeInOut(duration: 0.2)) {
-                    if scale > 1 { resetZoom() } else { scale = 3; baseScale = 3 }
+                    if scale > 1 {
+                        resetZoom()
+                    } else {
+                        scale = 3
+                        baseScale = 3
+                    }
                 }
             }
             controls(group, shot)
@@ -146,8 +151,8 @@ struct GroupZoomView: View {
             .accessibilityIdentifier("zoom-keep")
             if !textSize.isAccessibilitySize {
                 Text("Pinch or double-tap to zoom. The zoom stays when you switch photos.")
-                .font(.caption).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16)
+                    .font(.caption).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16)
             }
         }
         .padding(.vertical, 12)

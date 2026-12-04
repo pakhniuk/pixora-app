@@ -152,8 +152,12 @@ struct SwipeReviewView: View {
                 Text(group.title).font(.headline)
                 Spacer()
                 let bytes = group.clearable.filter { $0.id != best.id }.bytes
-                Text(bytes > 0 ? "\(group.shots.count) photos · frees \(PhotoSizes.text(bytes))" : "\(group.shots.count) photos")
-                    .font(.caption).foregroundStyle(Color.muted)
+                Text(
+                    bytes > 0
+                        ? "\(group.shots.count) photos · frees \(PhotoSizes.text(bytes))"
+                        : "\(group.shots.count) photos"
+                )
+                .font(.caption).foregroundStyle(Color.muted)
             }
         }
         .padding(14)
@@ -191,8 +195,10 @@ struct SwipeReviewView: View {
     @ViewBuilder private func stamp(for group: PhotoGroup) -> some View {
         let progress = min(1, abs(drag.width) / threshold)
         if drag.width < -12 {
-            Text(clearTitle(group)).font(.headline).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Color.danger, in: Capsule()).opacity(progress).padding(.top, 24)
+            Text(clearTitle(group)).font(.headline).foregroundStyle(.white).padding(.horizontal, 14).padding(
+                .vertical, 8
+            )
+            .background(Color.danger, in: Capsule()).opacity(progress).padding(.top, 24)
         } else if drag.width > 12 {
             Text("Keep all").font(.headline).padding(.horizontal, 14).padding(.vertical, 8)
                 .background(Color.sage, in: Capsule()).opacity(progress).padding(.top, 24)

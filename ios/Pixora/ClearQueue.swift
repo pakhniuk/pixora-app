@@ -28,7 +28,10 @@ struct QueuedCard: View {
                 if store.deleting {
                     ProgressView()
                 } else {
-                    Text(batchPhotos == photos ? "Delete \(photos) \(photos == 1 ? "photo" : "photos")" : "Delete the first \(batchPhotos)")
+                    Text(
+                        batchPhotos == photos
+                            ? "Delete \(photos) \(photos == 1 ? "photo" : "photos")" : "Delete the first \(batchPhotos)"
+                    )
                 }
             }
             .buttonStyle(PrimaryButton(destructive: true)).disabled(store.deleting || !store.pending.isEmpty)
@@ -86,11 +89,18 @@ struct QueuedListView: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
                                         .opacity(kept ? 1 : 0.45)
                                         .overlay(alignment: .bottomTrailing) {
-                                            Image(systemName: shot.protected ? (shot.favorite == true ? "heart.circle.fill" : "pencil.circle.fill") : kept ? "checkmark.circle.fill" : "trash.circle.fill")
-                                                .foregroundStyle(kept ? Color.ink : .red).background(.white, in: Circle())
-                                                .padding(4)
+                                            Image(
+                                                systemName: shot.protected
+                                                    ? (shot.favorite == true
+                                                        ? "heart.circle.fill" : "pencil.circle.fill")
+                                                    : kept ? "checkmark.circle.fill" : "trash.circle.fill"
+                                            )
+                                            .foregroundStyle(kept ? Color.ink : .red).background(.white, in: Circle())
+                                            .padding(4)
                                         }
-                                        .accessibilityLabel(shot.protection.map { "\($0) photo, always kept" } ?? (kept ? "Kept photo" : "Photo to clear"))
+                                        .accessibilityLabel(
+                                            shot.protection.map { "\($0) photo, always kept" }
+                                                ?? (kept ? "Kept photo" : "Photo to clear"))
                                 }
                             }
                         }
@@ -98,7 +108,10 @@ struct QueuedListView: View {
                             store.unqueue(groupID: group.id)
                         }
                     } header: {
-                        Text(group.kept.isEmpty ? "\(group.title) · clear all \(group.extras.count)" : "\(group.title) · keep \(group.kept.count), clear \(group.extras.count)")
+                        Text(
+                            group.kept.isEmpty
+                                ? "\(group.title) · clear all \(group.extras.count)"
+                                : "\(group.title) · keep \(group.kept.count), clear \(group.extras.count)")
                     }
                 }
             }
@@ -140,7 +153,9 @@ struct DeletionSummaryView: View {
                 Text("Demo only. Your photo library stays untouched.").foregroundStyle(Color.muted)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("The photos are in Recently Deleted in Photos for 30 days, so you can still recover them. The space is freed once they leave it, or when you empty it yourself.")
+                    Text(
+                        "The photos are in Recently Deleted in Photos for 30 days, so you can still recover them. The space is freed once they leave it, or when you empty it yourself."
+                    )
                     Button {
                         if let url = URL(string: "photos-redirect://") { openURL(url) }
                     } label: {

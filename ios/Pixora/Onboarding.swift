@@ -19,7 +19,8 @@ struct OnboardingView: View {
         Page(
             symbol: "square.stack.3d.up",
             title: "Keep the best.\nLet the rest go.",
-            text: "Pixora finds photos that are almost the same, such as bursts and the shots you take a second apart, and suggests the one to keep.",
+            text:
+                "Pixora finds photos that are almost the same, such as bursts and the shots you take a second apart, and suggests the one to keep.",
             points: [
                 ("hand.tap", "Keep the suggestion in one tap, or compare the photos up close."),
                 ("trash", "Delete the extras of many groups at once."),
@@ -27,7 +28,8 @@ struct OnboardingView: View {
         Page(
             symbol: "lock.shield",
             title: "Nothing leaves\nyour iPhone.",
-            text: "Pixora looks at your photos on this iPhone. They are never uploaded, and nothing is deleted until you say so.",
+            text:
+                "Pixora looks at your photos on this iPhone. They are never uploaded, and nothing is deleted until you say so.",
             points: [
                 ("heart", "Favorites and edited photos are always kept."),
                 ("checkmark.circle", "Photos asks you to confirm every deletion."),
@@ -36,7 +38,8 @@ struct OnboardingView: View {
         Page(
             symbol: "photo.on.rectangle.angled",
             title: "Choose the photos\nto sort.",
-            text: "Pixora needs access to your photos to find similar ones. You can allow all of them, or only the ones you pick.",
+            text:
+                "Pixora needs access to your photos to find similar ones. You can allow all of them, or only the ones you pick.",
             points: [
                 ("bolt", "A few thousand photos take about two minutes."),
                 ("pause.circle", "Keep Pixora open while it sorts. If you leave, it continues where it stopped."),
@@ -53,7 +56,7 @@ struct OnboardingView: View {
                     } label: {
                         Text("Skip").tapTarget(width: 44)
                     }
-                        .accessibilityIdentifier("onboarding-skip")
+                    .accessibilityIdentifier("onboarding-skip")
                 }
             }.frame(height: 44).padding(.horizontal, 24)
             TabView(selection: $page) {
@@ -80,11 +83,19 @@ struct OnboardingView: View {
                         .accessibilityIdentifier("onboarding-scan")
                     HStack {
                         if offersDemo {
-                            Button { finish(.demo) } label: { Text("Try the demo first").tapTarget() }
+                            Button {
+                                finish(.demo)
+                            } label: {
+                                Text("Try the demo first").tapTarget()
+                            }
                         }
                         Spacer()
-                        Button { finish(.later) } label: { Text("Not now").tapTarget(width: 44) }
-                            .accessibilityIdentifier("onboarding-later")
+                        Button {
+                            finish(.later)
+                        } label: {
+                            Text("Not now").tapTarget(width: 44)
+                        }
+                        .accessibilityIdentifier("onboarding-later")
                     }.font(.subheadline)
                 }
             }

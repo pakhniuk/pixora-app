@@ -85,7 +85,8 @@ final class ScanDatabaseTests: XCTestCase {
         let directory = try makeTemporaryDirectory()
         let store = LibraryStore(directory: directory)
         store.groups = [
-            PhotoGroup(id: "g", title: "g", shots: [shot("a", modified: 1), shot("b", modified: 1)], bestID: "a", kept: ["a"])
+            PhotoGroup(
+                id: "g", title: "g", shots: [shot("a", modified: 1), shot("b", modified: 1)], bestID: "a", kept: ["a"])
         ]
         try await store.persist()
         let saved = try JSONDecoder().decode(
@@ -122,7 +123,8 @@ final class ScanDatabaseTests: XCTestCase {
             photos: 100, analysed: 40, skipped: 1, seconds: 20, fetchSeconds: 30, analysisSeconds: 10, inCloud: 3)
         XCTAssertEqual(
             summary.text,
-            "Last scan: 100 photos, 40 analysed in 20s, 2.0 photos/s, reading 75%, analysis 25%, 3 from iCloud, 1 skipped")
+            "Last scan: 100 photos, 40 analysed in 20s, 2.0 photos/s, reading 75%, analysis 25%, 3 from iCloud, 1 skipped"
+        )
         XCTAssertEqual(summary.shortText, "Last scan: 100 photos in 20 seconds. 1 could not be read.")
     }
 

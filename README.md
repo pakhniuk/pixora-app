@@ -1,47 +1,44 @@
-# Pixora — Photo Review
+# Pixora
 
-A local-first React application that groups similar photos and helps you choose what to keep, with a SwiftUI iPhone prototype.
+An iPhone app that finds similar photos, suggests the best one in each group and clears the rest, plus clean-up sections for screenshots, large videos and blurry or dark photos. Everything runs on the phone; nothing is deleted until you confirm in the iOS prompt.
 
-| Desktop home | Photo review | Mobile review |
-| --- | --- | --- |
-| ![Home screen](docs/screenshots/desktop-home.png) | ![Review screen](docs/screenshots/desktop-review.png) | ![Mobile review](docs/screenshots/mobile-review.png) |
+**Status:** phase 1, a closed beta without AI. Features are done and checked on a real iPhone; TestFlight waits on the Apple Developer Program and a Privacy Policy. See the [CHANGELOG](CHANGELOG.md).
 
-Screenshots show the bundled demo. It runs without an API key, makes no AI requests, and deletes no files.
+## How it works
 
-## What it demonstrates
+1. Pixora scans the library on the phone (Vision feature prints and quality signals) and groups similar shots. A large iCloud library can be paused and continued.
+2. Each group gets a suggested best shot. "Keep this one" keeps it and queues the rest; the comparison screen and swipe mode are there when the choice matters.
+3. Nothing is deleted while you decide. Queued photos wait in "Ready to clear" on Home, and one tap on Delete removes them through a single iOS confirmation. They go to Recently Deleted.
+4. Favorites and edited photos are always kept, and every photo is checked again right before deletion.
 
-- Browser-side photo grouping with perceptual hashing, sharpness, and exposure checks.
-- A server-side OpenAI integration with validated structured responses, cancellation, and error handling.
-- A resumable analysis queue that preserves manual choices.
-- Playwright tests for import, review, API errors, and file-handling checks, plus GitHub Actions CI.
-- A native SwiftUI / PhotoKit prototype alongside the web interface.
+## Repository
 
-**Stack:** React, TypeScript, Vite, Node.js, OpenAI Responses API, IndexedDB, Playwright, SwiftUI.
+| Path | What it is |
+|---|---|
+| [`ios/`](ios/README.md) | The product: SwiftUI app for iOS 18+, unit and UI tests |
+| [`docs/`](docs/product-plan.md) | [Product plan](docs/product-plan.md), [decisions](docs/decisions.md), [phase 0 results](docs/phase-0-results.md) |
+| `scripts/` | Xcode project generator, calibration analysis, AI pair test |
+| [`web/`](web/README.md) | The earlier React prototype and the AI server, kept as a demo; not developed further |
+| [`AGENTS.md`](AGENTS.md) | Context and rules for coding agents and contributors |
 
-## Run locally
+## Build and test
 
-```sh
-npm ci
-npm run dev
-```
-
-Open `http://127.0.0.1:5173` and choose the demo. To configure the optional AI integration, follow the [setup and architecture notes](docs/overview.md#run).
-
-## Checks
+Requires Xcode 26 and an iOS 18+ simulator or iPhone.
 
 ```sh
-npx playwright install chromium
-npm run lint
-npm run build
-npm run test:e2e
+open ios/Pixora.xcodeproj
 ```
 
-CI runs the mocked suite in Chromium; native macOS operations and live AI are not covered there.
+```sh
+xcodebuild -project ios/Pixora.xcodeproj -scheme Pixora \
+  -destination 'platform=iOS Simulator,name=iPhone 16e' -derivedDataPath ios/build \
+  CODE_SIGNING_ALLOWED=NO test
+```
 
-## Status and limits
+Format Swift code with `xcrun swift format --in-place --recursive ios/Pixora ios/PixoraTests ios/PixoraUITests`. CI checks formatting and runs the unit tests for changes under `ios/`, and runs the web checks for changes under `web/`.
 
-This is a local prototype. Successful live OpenAI photo comparison remains **unverified**: the latest credential check returned an expired-key error. See the [live-check record](docs/live-ai-check.md).
+Details, limits and what was checked by hand on a device are in [`ios/README.md`](ios/README.md).
 
-Folder imports analyze automatically with AI when configured; disable that option before import to stay local. Live AI sends resized previews to OpenAI. Confirmed file removal is supported only through the local macOS Trash bridge. Static hosting has no AI or native-folder endpoints.
+## Privacy
 
-Read the [privacy details, setup, platform limits, and AI-assisted development note](docs/overview.md), [technical details](docs/details.md), and [iPhone prototype guide](ios/README.md).
+In phase 1 photos never leave the phone. AI comparison returns in v1.1 only with explicit consent, and will never receive originals or location data.

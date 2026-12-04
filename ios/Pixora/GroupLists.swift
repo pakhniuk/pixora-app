@@ -30,7 +30,8 @@ struct GroupStatusCard: View {
                 }
             VStack(alignment: .leading, spacing: 4) {
                 Text(group.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                Text(status).font(.subheadline).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                Text(status).font(.subheadline).foregroundStyle(Color.muted).fixedSize(
+                    horizontal: false, vertical: true)
                 if group.queued && group.extras.bytes > 0 {
                     Text("Frees \(PhotoSizes.text(group.extras.bytes))").font(.caption).foregroundStyle(Color.muted)
                 }
@@ -43,8 +44,8 @@ struct GroupStatusCard: View {
                     Text(group.cleanup != nil ? "Put back" : group.queued ? "Change" : "Review again")
                         .tapTarget(width: 44)
                 }
-                    .font(.subheadline.weight(.semibold)).disabled(store.deleting)
-                    .accessibilityIdentifier("reopen-\(group.id)")
+                .font(.subheadline.weight(.semibold)).disabled(store.deleting)
+                .accessibilityIdentifier("reopen-\(group.id)")
             }
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)

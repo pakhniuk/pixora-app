@@ -57,7 +57,8 @@ final class CalibrationTests: XCTestCase {
         store.startNewRound()
         XCTAssertTrue(store.labels.isEmpty)
         XCTAssertTrue(
-            FileManager.default.fileExists(atPath: directory.appendingPathComponent("calibration-labels-round1.json").path))
+            FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent("calibration-labels-round1.json").path))
         XCTAssertEqual(CalibrationStore(directory: directory).earlier, [pair.id])
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn calibration labels from the iPhone app into similarity thresholds.
 
-Copy the app's files from a connected iPhone first (see docs/product-workflow.md), then:
+Copy the app's files from a connected iPhone first with `xcrun devicectl device copy from`, then:
 
     python3 scripts/analyze-calibration.py <folder with calibration-labels.json and scan-index.json>
 

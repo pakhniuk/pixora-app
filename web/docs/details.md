@@ -111,7 +111,7 @@ The native picker uses [AppleScript Standard Additions](https://developer.apple.
 - Every request needs a separate access token, stored in `.pixora-local/mobile-access-token` or supplied through `PIXORA_CLIENT_TOKEN`.
 - Because the phone reaches it by network name, this service skips the loopback check and relies on the token. It still rejects a mismatched `Origin`.
 
-See [`ios/README.md`](../ios/README.md) for the iPhone setup.
+See [`ios/README.md`](../../ios/README.md) for the iPhone setup.
 
 ## Automated tests
 

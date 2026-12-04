@@ -146,10 +146,12 @@ final class PixoraUITests: XCTestCase {
                 // bar's Done button, grouped Form headers and footers, and large titles with tight
                 // letter spacing, which it reports as clipped. These were checked by hand at the
                 // largest text size. Everything else fails the test.
-                let systemDone = issue.auditType == .dynamicType
+                let systemDone =
+                    issue.auditType == .dynamicType
                     && ["Done", "Close", "Select all", "Deselect all"].contains(label)
                 let formText = screen == "settings" && [.contrast, .dynamicType].contains(issue.auditType)
-                let tightTitle = issue.auditType == .textClipped
+                let tightTitle =
+                    issue.auditType == .textClipped
                     && (label.hasPrefix("Keep the best.") || label == "A MOMENT WORTH KEEPING")
                 // Decided cards switch to a vertical layout at accessibility sizes, which the audit
                 // measures before the switch. Checked in testLargestTextSizeScreens.
@@ -161,7 +163,9 @@ final class PixoraUITests: XCTestCase {
                 // run, mid-animation; there is nothing to point it at.
                 let unplaced = issue.auditType == .elementDetection && issue.element == nil
                 if systemDone || formText || tightTitle || adaptiveCard || scanButton || unplaced { return true }
-                issues.append("[\(screen)] \(issue.auditType) | \(issue.compactDescription) | \(issue.element?.debugDescription.split(separator: "\n").first ?? "-")")
+                issues.append(
+                    "[\(screen)] \(issue.auditType) | \(issue.compactDescription) | \(issue.element?.debugDescription.split(separator: "\n").first ?? "-")"
+                )
                 return true
             }
         }
@@ -203,14 +207,16 @@ final class PixoraUITests: XCTestCase {
         tap(seeded.buttons["cleanup-open-videos"])
         XCTAssertTrue(seeded.buttons["cleanup-select-all"].waitForExistence(timeout: timeout))
         try audit(seeded, "cleanup")
-                print("AUDIT ISSUES \(issues.count)")
+        print("AUDIT ISSUES \(issues.count)")
         for issue in issues { print("AUDIT: \(issue)") }
         XCTAssertTrue(issues.isEmpty, issues.joined(separator: "\n"))
     }
 
     func testLargestTextSizeScreens() {
         let app = XCUIApplication()
-        app.launchArguments = ["--demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = [
+            "--demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
         app.launch()
         func snap(_ name: String) {
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -326,7 +332,8 @@ final class PixoraUITests: XCTestCase {
     func testCleanupSectionsQueueAndKeep() {
         let app = launch("--ui-test-seed")
         tap(app.buttons["cleanup-open-screenshots"])
-        XCTAssertTrue(app.staticTexts["cleanup-hint"].waitForExistence(timeout: timeout), "screenshots start unselected")
+        XCTAssertTrue(
+            app.staticTexts["cleanup-hint"].waitForExistence(timeout: timeout), "screenshots start unselected")
         tap(app.buttons["cleanup-shot-1"])
         XCTAssertEqual(app.buttons["cleanup-shot-1"].value as? String, "Selected to clear")
         tap(app.buttons["cleanup-clear"])

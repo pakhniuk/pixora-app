@@ -137,26 +137,26 @@ struct CleanupView: View {
                     .font(.subheadline).foregroundStyle(Color.muted).frame(maxWidth: .infinity, minHeight: 50)
                     .accessibilityIdentifier("cleanup-hint")
             } else {
-            AdaptiveStack(spacing: 10) {
-                Button {
-                    store.keep(ids)
-                    selected.subtract(ids)
-                } label: {
-                    Text("Keep \(chosen.count)").font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color.soft, in: RoundedRectangle(cornerRadius: 16))
+                AdaptiveStack(spacing: 10) {
+                    Button {
+                        store.keep(ids)
+                        selected.subtract(ids)
+                    } label: {
+                        Text("Keep \(chosen.count)").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color.soft, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("cleanup-keep")
+                    .accessibilityHint("They stay in Photos and stop showing here")
+                    Button {
+                        store.clear(ids, in: kind)
+                        selected.subtract(ids)
+                    } label: {
+                        Text(bytes > 0 ? "Clear \(chosen.count) · \(PhotoSizes.text(bytes))" : "Clear \(chosen.count)")
+                    }
+                    .buttonStyle(PrimaryButton(destructive: true)).accessibilityIdentifier("cleanup-clear")
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("cleanup-keep")
-                .accessibilityHint("They stay in Photos and stop showing here")
-                Button {
-                    store.clear(ids, in: kind)
-                    selected.subtract(ids)
-                } label: {
-                    Text(bytes > 0 ? "Clear \(chosen.count) · \(PhotoSizes.text(bytes))" : "Clear \(chosen.count)")
-                }
-                .buttonStyle(PrimaryButton(destructive: true)).accessibilityIdentifier("cleanup-clear")
-            }
-            .disabled(store.deleting)
+                .disabled(store.deleting)
             }
             if !textSize.isAccessibilitySize {
                 Text("Nothing is deleted yet. Cleared items wait on Home, so you can delete them together.")
@@ -215,7 +215,8 @@ struct CleanupView: View {
     /// Length and size on videos, so the largest are easy to spot.
     static func badge(_ shot: Shot) -> String? {
         guard let duration = shot.duration else { return nil }
-        let time = Duration.seconds(duration.rounded()).formatted(.time(pattern: duration >= 3600 ? .hourMinuteSecond : .minuteSecond))
+        let time = Duration.seconds(duration.rounded()).formatted(
+            .time(pattern: duration >= 3600 ? .hourMinuteSecond : .minuteSecond))
         return shot.bytes.map { "\(time) · \(PhotoSizes.text($0))" } ?? time
     }
 

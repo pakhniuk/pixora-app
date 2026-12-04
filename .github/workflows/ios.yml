@@ -1,0 +1,32 @@
+name: iOS
+
+on:
+  push:
+    paths: ['ios/**', 'scripts/generate-ios-project.py', '.swift-format', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', 'scripts/generate-ios-project.py', '.swift-format', '.github/workflows/ios.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    # UI tests and the accessibility audit take about 6 minutes locally and depend on simulator
+    # state, so they run locally before a pull request; CI runs the unit tests.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check formatting
+        run: xcrun swift format lint --strict --recursive ios/Pixora ios/PixoraTests ios/PixoraUITests
+      - name: Check the Xcode project is up to date
+        run: |
+          python3 scripts/generate-ios-project.py
+          git diff --exit-code -- ios/Pixora.xcodeproj
+      - name: Unit tests
+        run: |
+          # Any available iPhone simulator; runner images change their device list.
+          SIM=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcodebuild -project ios/Pixora.xcodeproj -scheme Pixora \
+            -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO -only-testing:PixoraTests test

@@ -27,9 +27,11 @@ enum BestShotRound {
     /// One pair from each of up to `size` groups: the group's current pick and one other photo,
     /// which is the decision Pixora asks a person to make.
     static func pairs(from groups: [PhotoGroup]) -> [ChoicePair] {
-        let usable = groups.filter { !$0.isDemo && $0.shots.count >= 2 && $0.shots.allSatisfy { $0.assetIdentifier != nil } }
-            .sorted { stableID($0.id) < stableID($1.id) }
-            .prefix(size)
+        let usable = groups.filter {
+            !$0.isDemo && $0.shots.count >= 2 && $0.shots.allSatisfy { $0.assetIdentifier != nil }
+        }
+        .sorted { stableID($0.id) < stableID($1.id) }
+        .prefix(size)
         return usable.compactMap { group -> ChoicePair? in
             let best = group.shots.first { $0.id == group.bestID } ?? group.shots[0]
             guard
@@ -150,7 +152,9 @@ struct BestShotView: View {
                         Button("Start pass \(store.pass)") { resting = false }.buttonStyle(PrimaryButton())
                             .padding(.horizontal)
                     }
-                } else if let current = store.current, let top = shots[current.topID], let bottom = shots[current.bottomID] {
+                } else if let current = store.current, let top = shots[current.topID],
+                    let bottom = shots[current.bottomID]
+                {
                     question(top: top, bottom: bottom)
                 } else {
                     ContentUnavailableView(
@@ -158,7 +162,10 @@ struct BestShotView: View {
                         description: Text("Start over to pick new pairs."))
                 }
             }
-            .navigationTitle(store.pairs.isEmpty ? "Best photo" : "Pass \(store.pass) · \(store.position + 1) of \(store.pairs.count)")
+            .navigationTitle(
+                store.pairs.isEmpty
+                    ? "Best photo" : "Pass \(store.pass) · \(store.position + 1) of \(store.pairs.count)"
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }

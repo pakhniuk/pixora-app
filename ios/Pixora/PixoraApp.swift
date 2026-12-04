@@ -1,6 +1,6 @@
-import SwiftUI
 import Photos
 import PhotosUI
+import SwiftUI
 
 extension Color {
     static let paper = Color(red: 0.975, green: 0.976, blue: 0.951)
@@ -79,7 +79,12 @@ struct RootView: View {
         .fullScreenCover(
             isPresented: Binding(
                 get: { showsOnboarding },
-                set: { if !$0 { onboardingClosed = true; onboarded = true } })
+                set: {
+                    if !$0 {
+                        onboardingClosed = true
+                        onboarded = true
+                    }
+                })
         ) {
             // The demo replaces the groups, so it is offered only before the first scan.
             OnboardingView(offersDemo: !store.hasRealProgress) { choice in
@@ -134,9 +139,11 @@ struct RootView: View {
                         }
                     }.buttonStyle(PrimaryButton()).disabled(store.scanning).accessibilityIdentifier("scan-photos")
                     if store.unscanned > 0 && !store.scanning {
-                        Text("Pixora has not read these photos yet; the ones already read are sorted below. Photos only in iCloud download as they are read, so continue on Wi-Fi, ideally with the iPhone charging.")
-                            .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("scan-paused")
+                        Text(
+                            "Pixora has not read these photos yet; the ones already read are sorted below. Photos only in iCloud download as they are read, so continue on Wi-Fi, ideally with the iPhone charging."
+                        )
+                        .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scan-paused")
                     }
                     if Features.ai {
                         Toggle("Automatically analyze with AI", isOn: $automatic).font(.subheadline)
@@ -161,7 +168,8 @@ struct RootView: View {
                             PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller) { added in
                                 Task { @MainActor in
                                     if added.isEmpty {
-                                        store.message = "No photos were added. Select photos in the list, then tap Done."
+                                        store.message =
+                                            "No photos were added. Select photos in the list, then tap Done."
                                     } else {
                                         // Scan straight away, and say what came of the new photos.
                                         store.scan(
@@ -206,14 +214,20 @@ struct RootView: View {
                             Button("Pause") {
                                 if store.scanning { store.pauseScan() } else { store.pause() }
                             }.disabled(store.pausing).accessibilityIdentifier("pause-scan")
-                            .accessibilityHint(store.scanning ? "Sorts the photos read so far now. Continue reads the rest later." : "")
+                                .accessibilityHint(
+                                    store.scanning
+                                        ? "Sorts the photos read so far now. Continue reads the rest later." : "")
                         }
                         if store.scanning && activity.hasPrefix("Downloading from iCloud") {
-                            Text("Photos on this iPhone are already read. Downloading the rest from iCloud can take long and warm the iPhone; tap Pause to sort what is read now and continue later.")
-                                .font(.caption2).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                            Text(
+                                "Photos on this iPhone are already read. Downloading the rest from iCloud can take long and warm the iPhone; tap Pause to sort what is read now and continue later."
+                            )
+                            .font(.caption2).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                         } else if store.scanning {
-                            Text("A large library takes a while, best with the iPhone charging. Keep Pixora open; if it closes, the next scan continues where this one stopped.")
-                                .font(.caption2).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                            Text(
+                                "A large library takes a while, best with the iPhone charging. Keep Pixora open; if it closes, the next scan continues where this one stopped."
+                            )
+                            .font(.caption2).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                         }
                     }.padding().background(Color.soft, in: RoundedRectangle(cornerRadius: 16))
                 }
@@ -232,7 +246,9 @@ struct RootView: View {
                     } else if store.groups.isEmpty && !store.scanned.isEmpty {
                         ScannedPhotosView(shots: store.scanned.filter(\.groupable), level: level)
                     } else if store.groups.isEmpty {
-                        Text("Keep the best.\nLet the rest go.").scaledFont(40, weight: .medium).fixedSize(horizontal: false, vertical: true).tracking(-0.5)
+                        Text("Keep the best.\nLet the rest go.").scaledFont(40, weight: .medium).fixedSize(
+                            horizontal: false, vertical: true
+                        ).tracking(-0.5)
                         Text("One moment. A few similar shots.\nKeep your favorites and clear the extras.")
                             .foregroundStyle(Color.muted)
                         Button("Try the demo") { store.demo() }.buttonStyle(PrimaryButton())
@@ -249,7 +265,9 @@ struct RootView: View {
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Keep the best.\nLet the rest go.").scaledFont(40, weight: .medium).fixedSize(horizontal: false, vertical: true).tracking(
+                            Text("Keep the best.\nLet the rest go.").scaledFont(40, weight: .medium).fixedSize(
+                                horizontal: false, vertical: true
+                            ).tracking(
                                 -1.5)
                             Text("\(store.pendingGroups.count) groups ready for review").font(.subheadline)
                                 .foregroundStyle(Color.muted)
@@ -280,7 +298,9 @@ struct RootView: View {
                                 Button("Keep all suggestions") { store.queueAllSuggestions() }
                                 Button("Cancel", role: .cancel) {}
                             } message: {
-                                let extras = store.pendingGroups.map { $0.clearable.filter { [best = $0.bestID] in $0.id != best }.count }.reduce(0, +)
+                                let extras = store.pendingGroups.map {
+                                    $0.clearable.filter { [best = $0.bestID] in $0.id != best }.count
+                                }.reduce(0, +)
                                 Text(
                                     "The other \(extras) photos move to Ready to clear. Nothing is deleted until you tap Delete there, and you can put any group back first."
                                 )
@@ -320,18 +340,26 @@ struct RootView: View {
                                                         : "\(group.shots.count) photos"
                                                 ).font(.caption).foregroundStyle(Color.muted)
                                                 if !group.protectedIDs.isEmpty {
-                                                    Label("\(group.protectedIDs.count)", systemImage: group.shots.contains { $0.favorite == true } ? "heart.fill" : "pencil")
-                                                        .font(.caption).foregroundStyle(Color.muted)
-                                                        .accessibilityLabel("\(group.protectedIDs.count) always kept")
+                                                    Label(
+                                                        "\(group.protectedIDs.count)",
+                                                        systemImage: group.shots.contains { $0.favorite == true }
+                                                            ? "heart.fill" : "pencil"
+                                                    )
+                                                    .font(.caption).foregroundStyle(Color.muted)
+                                                    .accessibilityLabel("\(group.protectedIDs.count) always kept")
                                                 }
                                             }
                                             HStack(spacing: 6) {
-                                                ForEach(group.shots.filter { $0.id != group.bestID }.prefix(5)) { shot in
-                                                    PreviewImage(shot: shot, contentMode: .fill).frame(width: 44, height: 54)
-                                                        .clipped().clipShape(RoundedRectangle(cornerRadius: 8)).opacity(0.6)
+                                                ForEach(group.shots.filter { $0.id != group.bestID }.prefix(5)) {
+                                                    shot in
+                                                    PreviewImage(shot: shot, contentMode: .fill).frame(
+                                                        width: 44, height: 54
+                                                    )
+                                                    .clipped().clipShape(RoundedRectangle(cornerRadius: 8)).opacity(0.6)
                                                 }
                                                 if group.shots.count > 6 {
-                                                    Text("+\(group.shots.count - 6)").font(.caption).foregroundStyle(Color.muted)
+                                                    Text("+\(group.shots.count - 6)").font(.caption).foregroundStyle(
+                                                        Color.muted)
                                                 }
                                             }.accessibilityHidden(true)
                                         }.contentShape(Rectangle())
@@ -343,11 +371,14 @@ struct RootView: View {
                                             store.queue(groupID: group.id, kept: [group.bestID])
                                         } label: {
                                             Label("Keep this one", systemImage: "checkmark")
-                                                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50)
+                                                .font(.subheadline.weight(.semibold)).frame(
+                                                    maxWidth: .infinity, minHeight: 50
+                                                )
                                                 .background(Color.sage, in: RoundedRectangle(cornerRadius: 14))
                                         }.buttonStyle(.plain).accessibilityIdentifier("keep-suggested-\(group.id)")
                                             .accessibilityHint(
-                                                "Keeps the large photo and any favorites or edited photos, and clears the others later")
+                                                "Keeps the large photo and any favorites or edited photos, and clears the others later"
+                                            )
                                         Button {
                                             store.currentID = group.id
                                         } label: {
@@ -360,7 +391,8 @@ struct RootView: View {
                             }
                         }
                         if store.pendingGroups.count > 30 {
-                            Text("The next groups appear as you finish reviewing.").font(.caption).foregroundStyle(Color.muted)
+                            Text("The next groups appear as you finish reviewing.").font(.caption).foregroundStyle(
+                                Color.muted)
                         }
                     }
                 }
@@ -372,15 +404,17 @@ struct RootView: View {
     private var settingsView: some View {
         NavigationStack {
             Form {
-                if Features.ai { Section("AI server") {
-                    TextField("https://your-ai-server.example", text: $backend).textInputAutocapitalization(.never)
-                        .autocorrectionDisabled().keyboardType(.URL)
-                    SecureField("Server access token (not an OpenAI key)", text: $serverToken)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text(
-                        "Use a server running Pixora’s /api/ai endpoints. Your OpenAI secret belongs on that server, never in the iPhone app. The simulator can use http://localhost:5173."
-                    ).font(.caption)
-                } }
+                if Features.ai {
+                    Section("AI server") {
+                        TextField("https://your-ai-server.example", text: $backend).textInputAutocapitalization(.never)
+                            .autocorrectionDisabled().keyboardType(.URL)
+                        SecureField("Server access token (not an OpenAI key)", text: $serverToken)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Text(
+                            "Use a server running Pixora’s /api/ai endpoints. Your OpenAI secret belongs on that server, never in the iPhone app. The simulator can use http://localhost:5173."
+                        ).font(.caption)
+                    }
+                }
                 Section("Group photos that are") {
                     Picker("Similarity", selection: $level) {
                         ForEach(SimilarityLevel.allCases) { Text($0.title).tag($0) }
@@ -388,13 +422,15 @@ struct RootView: View {
                     Text(level.detail).font(.caption)
                 }
                 .onChange(of: level) { _, value in store.regroup(level: value) }
-                if developerTools { Section("Calibration") {
-                    Button("Label photo pairs") { calibrating = true }.disabled(store.scanned.isEmpty)
-                    Button("Choose the better photo") { choosingBest = true }.disabled(store.groups.isEmpty)
-                    Text(
-                        "Tell Pixora how alike some neighbouring photos are and which one you would keep. Your answers stay on this iPhone and are used to tune the similarity levels."
-                    ).font(.caption)
-                } }
+                if developerTools {
+                    Section("Calibration") {
+                        Button("Label photo pairs") { calibrating = true }.disabled(store.scanned.isEmpty)
+                        Button("Choose the better photo") { choosingBest = true }.disabled(store.groups.isEmpty)
+                        Text(
+                            "Tell Pixora how alike some neighbouring photos are and which one you would keep. Your answers stay on this iPhone and are used to tune the similarity levels."
+                        ).font(.caption)
+                    }
+                }
                 Section("Your library") {
                     Text(
                         "Scans cover every image you allow Pixora to access. Photos analysed before are reused, so later scans only read new or edited ones. iCloud photos may need downloading."
@@ -407,8 +443,8 @@ struct RootView: View {
                     } label: {
                         Text("Clear scanned photos").foregroundStyle(Color.danger)
                     }
-                        .disabled(store.scanning || store.deleting || (store.scanned.isEmpty && store.groups.isEmpty))
-                        .accessibilityIdentifier("clear-scan")
+                    .disabled(store.scanning || store.deleting || (store.scanned.isEmpty && store.groups.isEmpty))
+                    .accessibilityIdentifier("clear-scan")
                     Button("Open iPhone Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }

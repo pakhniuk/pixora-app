@@ -16,7 +16,7 @@ The screenshots show demo mode with the bundled sample photos.
 - **Folder import:** choose a folder, including subfolders. Similar photos are grouped in the browser, and each group gets a basic local sharpness and exposure suggestion.
 - **AI comparison (optional):** OpenAI compares resized previews in each similar group, one group at a time. You can pause and resume, and your manual picks take priority.
 - **Confirmed deletion (macOS only):** on the local app, the extras you confirm move to macOS Trash after their contents are verified. On other platforms, Pixora saves your picks and leaves the files alone.
-- **iPhone prototype:** a native app that uses Photos access and the same AI endpoints. See [`../ios/README.md`](../ios/README.md).
+- **iPhone prototype:** a native app that uses Photos access and the same AI endpoints. See [`../../ios/README.md`](../../ios/README.md).
 
 ## AI-assisted development
 
@@ -88,7 +88,7 @@ CI runs lint, build and the Playwright suite without the `@native` tests, on Ubu
 - AI comparison handles up to 60 photos per group.
 - Grouping is deliberately conservative and misses some changes in pose or angle.
 - The web app and iPhone app do not sync review state.
-- The iPhone app is a development build. See [`../ios/README.md`](../ios/README.md) for its limits.
+- The iPhone app is a development build. See [`../../ios/README.md`](../../ios/README.md) for its limits.
 - This is a local prototype. Add authentication and rate limits before exposing the paid AI API to anyone else.
 
 Sample photo sources are in [`../public/photos/credits.md`](../public/photos/credits.md).

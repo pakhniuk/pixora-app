@@ -1,6 +1,6 @@
+import CryptoKit
 import Foundation
 import UIKit
-import CryptoKit
 
 struct PhotoSignature: Codable, Sendable {
     let hash: UInt64
@@ -205,7 +205,8 @@ enum CleanupKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Shown at the top of the section.
     var explanation: String {
         switch self {
-        case .screenshots: "Oldest first. Clear the ones you no longer need, and keep the rest so they stop showing here."
+        case .screenshots:
+            "Oldest first. Clear the ones you no longer need, and keep the rest so they stop showing here."
         case .videos: "Largest first. Videos often take more space than all your photos together."
         case .lowQuality:
             "Very blurry or dark photos that have no similar photo to replace them. All are selected: check them, and tap any you want to keep."
@@ -273,7 +274,9 @@ struct SavedLibrary: Codable, Sendable {
         self.keptInCleanup = keptInCleanup
     }
 
-    private enum CodingKeys: String, CodingKey { case groups, journal, pending, cleared, keptInCleanup, groupedCount, unscanned }
+    private enum CodingKeys: String, CodingKey {
+        case groups, journal, pending, cleared, keptInCleanup, groupedCount, unscanned
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

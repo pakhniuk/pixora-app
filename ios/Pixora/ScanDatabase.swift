@@ -61,8 +61,10 @@ final class ScanDatabase: Sendable {
         guard !shots.isEmpty else { return }
         let encoder = JSONEncoder()
         let rows = try shots.map { shot in
-            (shot.id, shot.modified?.timeIntervalSinceReferenceDate, try encoder.encode(shot.withoutPrint),
-             shot.features?.printData)
+            (
+                shot.id, shot.modified?.timeIntervalSinceReferenceDate, try encoder.encode(shot.withoutPrint),
+                shot.features?.printData
+            )
         }
         try queue.write { db in
             for (id, modified, body, print) in rows {

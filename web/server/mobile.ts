@@ -3,10 +3,15 @@ import { createServer as httpsServer } from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 import { createMobileMiddleware } from './mobile-api.ts';
 
-const env = { ...loadEnv('development', process.cwd(), ''), ...process.env };
+// Secrets stay in the repository root's .env.local, shared with scripts/.
+const env = {
+  ...loadEnv('development', fileURLToPath(new URL('../..', import.meta.url)), ''),
+  ...process.env,
+};
 const host = env.PIXORA_MOBILE_HOST || '127.0.0.1';
 const port = Number(env.PIXORA_MOBILE_PORT || 5174);
 const secure = Boolean(env.PIXORA_TLS_CERT && env.PIXORA_TLS_KEY);

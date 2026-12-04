@@ -1,12 +1,14 @@
-# Pixora for iOS: full workflow, technology and parameters
+# Pixora for iOS: product plan
 
-Date: 30.11.2026. This document combines five separate reviews: product manager, business analyst, iOS architect, ML/CV engineer, and UX/privacy/QA. Each of them first read the current prototype in this repository. Where the roles disagreed, one recommended decision is given below.
+Written 30.11.2026 from five reviews: product manager, business analyst, iOS architect, ML/CV engineer, and UX/privacy/QA. Each of them first read the prototype in this repository. Where the roles disagreed, one recommended decision is given below.
 
 > **What to check before implementation.** All similarity thresholds, formula weights and performance figures below are **starting hypotheses**. Apple does not publish the range of feature print distances, so thresholds are calibrated on a labelled photo set (section 9). AI provider prices and the exact wording of App Store guideline 5.1.2(i) must also be checked against primary sources before release.
->
-> **Update 03.12.2026.** Phase 0 is complete. Measurements on a real iPhone and the conclusions about the best shot and AI are collected in section 15.
->
-> **Update 04.12.2026.** Phase 1 features are ready (section 16), and deletion sync with iCloud is verified. What remains before TestFlight: the Apple Developer Program and a Privacy Policy.
+
+This is the plan as written. What happened since lives elsewhere:
+
+- [Phase 0 results](phase-0-results.md): measurements on a real iPhone, and the best-shot and AI tests.
+- [Decisions](decisions.md): what the owner decided, when and why.
+- [CHANGELOG](../CHANGELOG.md): what each phase shipped.
 
 ---
 
@@ -436,7 +438,7 @@ AI cost estimate: ≈ $0.3–0.8 per paying user per month against ~$2 net from 
 | Phase | Duration | What we do | Exit criteria |
 |---|---|---|---|
 | **0. Technical validation** | 3–4 weeks | Vision feature print + sessions + average linkage; quality signals; GRDB and incremental scanning of the whole library; labelled set and threshold calibration; **the first live AI call** with a working key; deletion checked on a test iPhone | Grouping at "Very similar": precision ≥ 0.95; best-shot match ≥ 65%; 20k photos < 10 min on iPhone 13; deletion verified |
-| **1. Closed beta MVP** | 6–8 weeks | **Without AI (decision 03.12.2026).** The "keep one" action in one tap, comparison with zoom; a 4-level slider, GB counter, protection rules, bin and summary, swipe mode, onboarding, VoiceOver; "Screenshots", "Large videos" and "Blurry and dark photos" sections and a full-access button (decision 04.12.2026); TestFlight for 100–300 people. **Features ready 04.12.2026** (section 16); explaining the pick and the Ukrainian translation moved to v1.1 | ≥ 50% finish their first group; restores < 2%; 0 photo-loss incidents |
+| **1. Closed beta MVP** | 6–8 weeks | **Without AI (decision 03.12.2026).** The "keep one" action in one tap, comparison with zoom; a 4-level slider, GB counter, protection rules, bin and summary, swipe mode, onboarding, VoiceOver; "Screenshots", "Large videos" and "Blurry and dark photos" sections and a full-access button (decision 04.12.2026); TestFlight for 100–300 people. **Features ready 04.12.2026** ([CHANGELOG](../CHANGELOG.md)); explaining the pick and the Ukrainian translation moved to v1.1 | ≥ 50% finish their first group; restores < 2%; 0 photo-loss incidents |
 | **2. Public launch** | 4 weeks | StoreKit 2, paywall, blurry shots, "5 minutes" sessions, privacy policy, ASO, phased release | Passing review; install → trial ≥ 6%; D7 ≥ 25%; crash-free ≥ 99.5% |
 | **3. AI mode (v1.1)** | 6 weeks | Backend (App Attest, JWT, quotas, provider abstraction), consent screen, "Trust AI", Live Photos, text from screenshots to Notes, reminders after trips; from phase 1: explaining the pick, Ukrainian | AI consent ≥ 80%; cost < $1 per paying user per month; wrong-delete < 0.5% |
 | **4. Growth** | — | Personalisation, MobileCLIP, on-device AI with Foundation Models (after a benchmark), iPad/Mac, new languages, family plan | — |
@@ -467,113 +469,3 @@ AI cost estimate: ≈ $0.3–0.8 per paying user per month against ~$2 net from 
 3. **Free limit:** 15 groups a day or 1 GB a month?
 4. **Protect photos in albums by default?** Recommendation: yes.
 5. **Does the MVP need screenshots, blurry shots and large videos,** or only similar photos at launch?
-
----
-
-## 15. Phase 0 results (1–3 December 2026)
-
-Everything below was measured on the owner's iPhone 13 Pro, on the owner's library of 4,681 photos. Photos did not leave the device, except for the AI test, which had separate consent.
-
-### Scanning
-
-| What | Result |
-|---|---|
-| Speed | **39.3 photos/s** after parallel scanning (4 photos at once, local first, iCloud in a second pass). Before that, 1.8 photos/s. Time: reading from Photos 27%, Vision analysis 73% |
-| Heat | the phone did not get warm |
-| Groups ("Very similar") | 801 groups, 2,089 photos, 1,288 extra shots (28% of the library); the largest group has 18 shots in 53 s |
-| Feature print stability | changing the preview size shifts the distance by up to 0.04 (p99) and up to 0.11 (max); the "Near copies" threshold of 0.03 sits at the edge of this noise |
-| Rescan | analyses only new and edited photos; removes deleted ones from the database |
-
-### Deletion
-
-Checked by hand on the device: **Delete** moves photos to Recently Deleted and closes the journal; **Don't Allow** changes nothing, and the group stays; the next scan sees 4,679 photos. iCloud sync was verified on 04.12.2026 (section 16).
-
-### Best shot and AI
-
-The "Choose the better photo" test: 40 pairs (Pixora's current pick against another shot from the same group), 4 passes in different orders, with zoom up to 2,048 px. AI received 1,024 px, without location data, `store: false`, each pair twice in different orders.
-
-| The owner's answers | Pairs |
-|---|---|
-| "equally good" every time | 17 |
-| the same shot every time | 12 |
-| the same shot in 3 of 4 passes, "equal" once | 3 |
-| mixed | 8 |
-
-| On the 12–15 pairs with a clear preference | Match |
-|---|---|
-| Pixora without AI (Vision signals) | 33–47% |
-| gpt-5.6-luna | 63–71% |
-| gpt-5.6-terra | 67–75% |
-
-On the 17 "equal" pairs, Terra was never confident (both orders and high confidence), Luna was in 3. The test of all pairs cost less than $0.50. The sample is small: one pair changes the percentage by about 7 points.
-
-An earlier test on 80 calibration pairs (512 px, choice "by taste"): without AI 57%, Luna 61%, Terra 66%.
-
-### Conclusions for phase 1
-
-1. **In half of the groups the owner does not care which shot stays.** The main action is to quickly "keep one, delete the rest", not to guess the best one precisely.
-2. **Vision signals do not tell similar good shots apart.** Tuning the formula further makes no sense: the 65% on-device target is dropped.
-3. **AI is better, but does not reach 80%.** Its most valuable ability is telling "doesn't matter" from "there is a difference". This is the basis for "Trust AI" in v1.1.
-4. **The owner's decision (03.12.2026): a beta without AI.** The main action is "keep one, delete the rest", and where the difference matters, comparison with zoom. AI mode stays in v1.1, as in the roadmap; in the beta it is hidden.
-
-Tools: `scripts/analyze-calibration.py` (thresholds), `scripts/ai-pair-test.py` (AI against the owner's answers).
-
----
-
-## 16. Phase 1: what's done (03–04.12.2026)
-
-Branch `phase-1-beta`. Every feature was installed and checked on the owner's iPhone 13 Pro unless stated otherwise. Automated tests: 118 unit, 16 UI, including Apple's accessibility audit.
-
-### The main action and the bin
-
-| Feature | How it works |
-|---|---|
-| "Keep this one" | keeps the suggested photo, the rest go to the queue; one tap from Home |
-| "Ready to clear" queue | a decision deletes nothing at once; "Delete" removes the extras from many groups with one iOS prompt (up to 500 photos at a time); a journal is written before deletion |
-| "Keep all suggestions" | decides every group at once, with confirmation |
-| "Clear all", "Previous" | delete the whole group; go back to the previous group with its earlier choice |
-| "To review / Decided / Done" lists | decided and finished groups with a check mark; "Change" and "Review again" open them again |
-| Swipe mode | a card with every photo of the group; left keeps the suggested one, right keeps all; Skip and Undo |
-| Summary after deletion | how many photos and groups, how many GB, a reminder about Recently Deleted, an overall total |
-
-### Clean-up sections (04.12.2026)
-
-On Home, below the queue, a "Clean up" block with three sections. Each opens a grid: a tap selects a photo, touch and hold shows it larger. "Clear" puts the selection in the same "Ready to clear" queue as groups, so deletion takes the same protected path: journal, checks for Favorites and changes, one iOS prompt. "Keep" hides the selection from the section; "Show the N kept again" brings it back. Screenshots and videos no longer go into similar-photo groups.
-
-| Section | What it shows | Starting selection |
-|---|---|---|
-| Screenshots | photos iOS marks as screenshots; oldest first | none |
-| Large videos | all videos; largest first, with length and size | none |
-| Blurry and dark photos | only photos with no similar photo (in a group, such photos are cleared in the group); two signals must agree: Apple's quality score ≤ −0.3, and the photo is blurred (sharpness < 3.5) or almost black (exposure < 0.1). Receipts and documents (isUtility) are not included | all selected |
-
-The low-quality thresholds were chosen on blurred and darkened copies of the demo photos and on 95 of the owner's photos: none of the real photos matched the rule. The thresholds still need checking on a large library.
-
-Screenshots and videos are scanned without Vision (size and length only), so they do not slow down the library scan. A "Documents" section is postponed (the owner's decision, 04.12.2026). Text from screenshots to Notes is in v1.1: Notes has no API for writing, only through the Share menu.
-
-**Full access:** with limited access, Home shows "Allow access to all photos", which opens Pixora's page in Settings, because iOS asks for permission only once. During a scan there is a hint that a large library takes a while, preferably on charge, and that the scan continues where it stopped.
-
-**Pausing the scan and stale data (04.12.2026):** "Pause" immediately sorts the photos read so far into groups and sections; Home then shows "Continue scan · N left", which reads the rest (progress is in the database, so the app can be closed between pausing and continuing); iCloud photos download 2 at a time (4 before), because the phone got warm. If a scan stopped before grouping, groups are rebuilt at launch. At launch and on returning to the app, Pixora asks Photos which photos still exist and removes deleted ones from groups, sections and the database. Checked by the owner on the phone.
-
-### Safety
-
-- **Protection rules:** Favorites and edited photos always stay. Pixora re-reads Favorites at every launch and checks every photo again before deletion. On the owner's library: 52 Favorites and 24 edited photos in 50 groups, none of them was queued for deletion.
-- Deletion through "Delete" and the "Don't Allow" refusal were checked in phase 0. **iCloud sync verified on 04.12.2026:** photos deleted in Pixora disappear from the library on other devices and appear there in Recently Deleted after about 5 minutes. This is the normal iCloud sync delay, not Pixora: on the iPhone itself photos go to Recently Deleted at once.
-
-### Review and interface
-
-- **Zoom in a group:** full screen, 2,048 px, pinch up to 8×, double tap 3×; zoom and position are kept when switching photos.
-- **GB counter:** library size, how much the suggestion frees, the size of each group and of the queue. Counted by originals (with Optimize iPhone Storage, part of the space is in iCloud).
-- **Onboarding:** three pages at first launch; the last one starts the scan.
-- **AI is hidden** by the `Features.ai = false` switch; the code stays for v1.1.
-- **Developer tools** (calibration, technical scan figures) are hidden; seven taps on the version at the bottom of Settings show them again.
-- **Accessibility:** Apple's audit found 47 issues (contrast, small buttons, photos without descriptions, fonts without Dynamic Type, clipped text); all are fixed except false positives on system elements, checked by hand. VoiceOver reads the state of each photo ("Kept" / "Will be cleared"). Not checked with real VoiceOver on the phone.
-
-### Moved to v1.1
-
-Explaining the pick ("sharper", "eyes open"), text from screenshots to Notes, a Ukrainian translation of the app.
-
-### Before TestFlight
-
-1. Apple Developer Program ($99 a year): the owner signs up.
-2. Privacy Policy: a page for App Store Connect.
-3. Beta metrics ("≥ 50% finish their first group"): a survey of testers in TestFlight.
