@@ -1,143 +1,143 @@
-# Pixora для iOS: повний workflow, технології та параметри
+# Pixora for iOS: full workflow, technology and parameters
 
-Дата: 30.11.2026. Документ зведено з п'яти окремих розборів: продакт-менеджера, бізнес-аналітика, iOS-архітектора, ML/CV-інженера та UX/приватність/QA. Кожен із них спершу прочитав поточний прототип у цьому репозиторії. Там, де ролі розходилися, нижче вказано одне рекомендоване рішення.
+Date: 30.11.2026. This document combines five separate reviews: product manager, business analyst, iOS architect, ML/CV engineer, and UX/privacy/QA. Each of them first read the current prototype in this repository. Where the roles disagreed, one recommended decision is given below.
 
-> **Що треба перевірити до реалізації.** Усі пороги схожості, ваги формули та цифри швидкодії нижче — **стартові гіпотези**. Apple не публікує діапазон відстаней feature print, тому пороги калібруються на розміченому наборі фото (розділ 9). Ціни AI-провайдерів і точний текст правила App Store 5.1.2(i) також треба звірити з першоджерелами перед релізом.
+> **What to check before implementation.** All similarity thresholds, formula weights and performance figures below are **starting hypotheses**. Apple does not publish the range of feature print distances, so thresholds are calibrated on a labelled photo set (section 9). AI provider prices and the exact wording of App Store guideline 5.1.2(i) must also be checked against primary sources before release.
 >
-> **Оновлення 03.12.2026.** Фазу 0 завершено. Заміри на реальному iPhone і висновки щодо найкращого кадру й AI зібрано в розділі 15.
+> **Update 03.12.2026.** Phase 0 is complete. Measurements on a real iPhone and the conclusions about the best shot and AI are collected in section 15.
 >
-> **Оновлення 04.12.2026.** Функції фази 1 готові (розділ 16), синхронізацію видалення з iCloud перевірено. До TestFlight лишилися Apple Developer Program і Privacy Policy.
+> **Update 04.12.2026.** Phase 1 features are ready (section 16), and deletion sync with iCloud is verified. What remains before TestFlight: the Apple Developer Program and a Privacy Policy.
 
 ---
 
-## 1. Продукт в одному абзаці
+## 1. The product in one paragraph
 
-Pixora знаходить у бібліотеці iPhone серії й дуже схожі фото, групує їх і в кожній групі заздалегідь вибирає найкращий кадр. Користувач підтверджує або змінює вибір (можна залишити кілька кадрів), а решта йде в «Нещодавно видалені». Рівень схожості регулюється повзунком: від «майже копії» до «та сама сцена, інший ракурс». Опційно, за явною згодою, AI вибирає найкращі кадри в неоднозначних групах, і користувач може масово видалити решту там, де AI упевнений.
+Pixora finds bursts and very similar photos in the iPhone library, groups them, and picks the best shot in each group in advance. The user confirms or changes the choice (several shots can be kept), and the rest go to Recently Deleted. The similarity level is set with a slider: from "near copies" to "same scene, different angle". Optionally, with explicit consent, AI picks the best shots in ambiguous groups, and the user can bulk-delete the rest where AI is confident.
 
-**Чим відрізняємося від Apple Photos «Дублікати», Gemini Photos і swipe-апок:**
-- налаштовуваний рівень схожості;
-- пояснення, чому вибрано саме цей кадр;
-- обробка на пристрої за замовчуванням;
-- AI лише за згодою, з рівнем упевненості;
-- чесний пейвол без лякалок.
+**How we differ from Apple Photos "Duplicates", Gemini Photos and swipe apps:**
+- adjustable similarity level;
+- an explanation of why this shot was picked;
+- on-device processing by default;
+- AI only with consent, with a confidence level;
+- an honest paywall without scare tactics.
 
-**Персони:** батьки й власники тварин (по 20 кадрів одного моменту), мандрівники та фотолюбителі (багато ракурсів однієї сцени), люди, яким бракує місця.
+**Personas:** parents and pet owners (20 shots of one moment each), travellers and photo enthusiasts (many angles of one scene), people who are short on space.
 
-**North-star метрика:** кількість груп із підтвердженим рішенням за тиждень. Користувачу показуємо «звільнено ГБ».
+**North-star metric:** the number of groups with a confirmed decision per week. The user sees "GB freed".
 
 ---
 
-## 2. Наскрізний користувацький флоу
+## 2. End-to-end user flow
 
 ```mermaid
 flowchart TD
-  A[Встановлення] --> B[Онбординг: 3 екрани]
-  B --> C[Пояснення доступу до Фото]
-  C --> D{Системний запит Photos}
-  D -- Повний --> E[Перше сканування]
-  D -- Обмежений --> L[Банер «доступно N фото» + Змінити вибір] --> E
-  D -- Відмова --> X[Заглушка: Налаштування / Демо]
-  E -->|згорнули| BG[Фонове сканування + чекпоінти] --> E
-  E --> F[Огляд: X груп · Y фото · ≈Z ГБ]
-  F --> G[Перегляд групи]
-  G --> T[Повзунок схожості] --> F
-  G -->|Залишити вибрані| K[Кошик «До видалення»]
-  F --> H{AI увімкнено?}
-  H -- Ні --> I[Екран згоди на AI] -->|Згода| J[AI-черга: лише неоднозначні групи]
-  I -->|Ні, тільки на пристрої| F
-  H -- Так --> J
-  J --> M[Масовий перегляд «Довіритись AI»]
+  A[Install] --> B[Onboarding: 3 screens]
+  B --> C[Explain Photos access]
+  C --> D{System Photos prompt}
+  D -- Full --> E[First scan]
+  D -- Limited --> L[Banner "N photos available" + Change selection] --> E
+  D -- Denied --> X[Placeholder: Settings / Demo]
+  E -->|app backgrounded| BG[Background scan + checkpoints] --> E
+  E --> F[Overview: X groups · Y photos · ≈Z GB]
+  F --> G[Group review]
+  G --> T[Similarity slider] --> F
+  G -->|Keep selected| K[Bin "To delete"]
+  F --> H{AI on?}
+  H -- No --> I[AI consent screen] -->|Consent| J[AI queue: ambiguous groups only]
+  I -->|No, on device only| F
+  H -- Yes --> J
+  J --> M[Bulk review "Trust AI"]
   M --> K
-  K --> S[Підсумок + вибірка кадрів]
-  S --> V[Ревалідація кожного фото]
-  V --> SYS{Системне підтвердження iOS}
-  SYS -- Скасовано --> F
-  SYS -- Дозволено --> R[Нещодавно видалені, 30 днів]
-  R --> U[Тост + Історія очищень]
-  U --> N[Спостерігач змін бібліотеки]
-  N -->|нові фото| E2[Інкрементне сканування] --> F
+  K --> S[Summary + sample of shots]
+  S --> V[Revalidate every photo]
+  V --> SYS{iOS system confirmation}
+  SYS -- Cancelled --> F
+  SYS -- Allowed --> R[Recently Deleted, 30 days]
+  R --> U[Toast + Cleanup history]
+  U --> N[Library change observer]
+  N -->|new photos| E2[Incremental scan] --> F
 ```
 
-**Кроки:**
+**Steps:**
 
-1. **Онбординг (3 екрани).** «Залиш найкраще». «Нічого не видаляється без тебе». «Аналіз на пристрої, AI — лише за згодою». Є кнопка «Спробувати демо», яка вже є в прототипі.
-2. **Пояснення перед системним запитом.** Розповідаємо, навіщо потрібен доступ на читання й запис і що аналіз відбувається на пристрої. Тільки після цього з'являється системний діалог.
-3. **Доступ до Фото:**
-   - повний доступ — переходимо до сканування;
-   - обмежений — показуємо банер і кнопку `presentLimitedLibraryPicker`; застосунок повноцінно працює з вибраними фото;
-   - відмова — демо-режим і кнопка «Відкрити Налаштування».
-4. **Перше сканування** всієї бібліотеки:
-   - прогрес «3 420 / 12 800» і кнопки «Пауза / Скасувати»;
-   - групи з'являються поступово, ще до кінця сканування;
-   - застосунок можна згорнути, сканування продовжиться з чекпоінта.
-5. **Огляд.** «≈ 4,2 ГБ можна звільнити». Групи відсортовано за тим, скільки місця вони звільнять. Є фільтри (серії, майже копії, з AI-вибором) і банер обмеженого доступу.
-6. **Перегляд групи:**
-   - велике фото, стрічка мініатюр, бейдж і пояснення «чому цей кадр»;
-   - можна залишити кілька фото; варіант «залишити 0» заблокований;
-   - порівняння двох кадрів поруч із синхронним зумом;
-   - у меню «⋯»: «Розділити групу» та «Об'єднати з сусідньою».
-7. **Повзунок схожості.** Групи перераховуються миттєво з уже збережених даних, без повторного читання фото. Рішення в групах, склад яких не змінився, зберігаються.
-8. **Згода на AI.** Окремий екран: хто отримує фото (назва провайдера), що саме передається, навіщо, як довго зберігається і як відкликати згоду. Кнопки «Дозволити AI» і «Ні, тільки на пристрої» однаково помітні.
-9. **AI-черга.** Обробляє групи по одній, з паузою й відновленням. Помилка однієї групи не зупиняє чергу. Помилки 401/403/429/503 зупиняють чергу повністю (так уже працює в прототипі).
-10. **«Довіритись AI».** Сітка груп: AI-вибір виділено, кадри на видалення сірі. Групи з низькою впевненістю за замовчуванням виключені.
-11. **Підсумок:**
-    - «Видалити 1 940 фото (≈ 3,1 ГБ) зі 128 груп, залишиться 214»;
-    - обов'язково показуємо вибірку з 12 випадкових груп «залишається / видаляється»;
-    - список захищених фото, які не буде видалено.
-12. **Ревалідація.** Перед видаленням перевіряємо кожне фото: воно існує, `modificationDate` не змінилась, правила захисту не порушено. Фото, що змінилися, виключаються з пакета, і користувач бачить пояснення.
-13. **Системне підтвердження iOS.** Обійти його неможливо, і так має бути. Якщо користувач скасовує, нічого не змінюється.
-14. **Після видалення.** Тост «Видалено M фото · як відновити» та запис в «Історії очищень». Програмно відновити фото API не дозволяє, тому даємо інструкцію: Фото → Альбоми → Нещодавно видалені.
-15. **Нові фото.** `PHPersistentChangeToken` дає змогу сканувати лише нове. Банер «47 нових схожих фото». Переглянуті групи з незмінним складом не повертаються в чергу.
+1. **Onboarding (3 screens).** "Keep the best." "Nothing is deleted without you." "Analysis on device, AI only with consent." There is a "Try the demo" button, which already exists in the prototype.
+2. **Explanation before the system prompt.** We explain why read and write access is needed and that analysis happens on the device. Only then does the system dialog appear.
+3. **Photos access:**
+   - full access: go to the scan;
+   - limited: show a banner and a `presentLimitedLibraryPicker` button; the app works fully with the selected photos;
+   - denied: demo mode and an "Open Settings" button.
+4. **First scan** of the whole library:
+   - progress "3,420 / 12,800" and "Pause / Cancel" buttons;
+   - groups appear gradually, before the scan finishes;
+   - the app can be backgrounded, and the scan continues from a checkpoint.
+5. **Overview.** "≈ 4.2 GB can be freed". Groups are sorted by how much space they free. There are filters (bursts, near copies, with an AI pick) and a limited-access banner.
+6. **Group review:**
+   - a large photo, a thumbnail strip, a badge and an explanation of "why this shot";
+   - several photos can be kept; "keep 0" is blocked;
+   - side-by-side comparison of two shots with synchronised zoom;
+   - in the "⋯" menu: "Split group" and "Merge with neighbour".
+7. **Similarity slider.** Groups are recalculated instantly from stored data, without reading photos again. Decisions in groups whose members did not change are kept.
+8. **AI consent.** A separate screen: who receives the photos (the provider's name), what exactly is sent, why, how long it is kept and how to withdraw consent. "Allow AI" and "No, on device only" are equally prominent.
+9. **AI queue.** Processes groups one at a time, with pause and resume. A failure in one group does not stop the queue. Errors 401/403/429/503 stop the queue entirely (this already works in the prototype).
+10. **"Trust AI".** A grid of groups: the AI pick is highlighted, shots to delete are grey. Low-confidence groups are excluded by default.
+11. **Summary:**
+    - "Delete 1,940 photos (≈ 3.1 GB) from 128 groups, 214 stay";
+    - always show a sample of 12 random groups "stays / is deleted";
+    - a list of protected photos that will not be deleted.
+12. **Revalidation.** Before deletion every photo is checked: it exists, `modificationDate` has not changed, protection rules are not broken. Photos that changed are excluded from the batch, and the user sees why.
+13. **iOS system confirmation.** It cannot be bypassed, and it should not be. If the user cancels, nothing changes.
+14. **After deletion.** A toast "Deleted M photos · how to restore" and an entry in "Cleanup history". The API does not allow restoring photos programmatically, so we give instructions: Photos → Albums → Recently Deleted.
+15. **New photos.** `PHPersistentChangeToken` makes it possible to scan only what is new. A banner "47 new similar photos". Reviewed groups whose members did not change do not return to the queue.
 
 ---
 
-## 3. Бізнес-правила
+## 3. Business rules
 
-| # | Правило |
+| # | Rule |
 |---|---|
-| BR-1 | **Ніколи не видаляються автоматично чи масово:** обрані (Favorites), приховані, фото зі спільних альбомів і Спільної бібліотеки, додані іншими людьми, відео, відредаговані фото, фото, позначені вручну «Залишити». Фото в користувацьких альбомах за замовчуванням теж захищені (налаштовується). Усі ці фото можна видалити тільки вручну, по одній групі. |
-| BR-2 | У кожній групі завжди залишається щонайменше одне фото. |
-| BR-3 | Група — це щонайменше 2 фото. Поодинокі фото не показуються. Групи понад 60 фото AI не порівнює: їх розбиваємо за часом або лишаємо на ручний перегляд. |
-| BR-4 | Пріоритет вибору: **ручний > AI > локальний**. Після будь-якої ручної дії AI лише показує підказку і не змінює вибір. |
-| BR-5 | Масове «Довіритись AI» включає групу тільки тоді, коли виконуються всі умови з розділу 6.4. |
-| BR-6 | Pixora ніколи не очищає «Нещодавно видалені» і не обходить системне підтвердження. |
-| BR-7 | Рівень схожості за замовчуванням: «Дуже схожі». На рівні «Та сама сцена» масове видалення вимкнено. |
-| BR-8 | Ліміт: 500 фото на одну транзакцію видалення. Для масового AI-режиму — 200 фото на пакет. |
-| BR-9 | AI за замовчуванням **вимкнений**. Хмарний аналіз можливий тільки після явної згоди, яка зберігається з версією тексту та часом і яку можна відкликати. |
+| BR-1 | **Never deleted automatically or in bulk:** Favorites, hidden photos, photos from shared albums and the Shared Library added by other people, videos, edited photos, photos marked "Keep" by hand. Photos in user albums are also protected by default (configurable). All of these can only be deleted by hand, one group at a time. |
+| BR-2 | At least one photo always stays in every group. |
+| BR-3 | A group has at least 2 photos. Single photos are not shown. AI does not compare groups of more than 60 photos: they are split by time or left for manual review. |
+| BR-4 | Choice priority: **manual > AI > local**. After any manual action, AI only shows a hint and does not change the choice. |
+| BR-5 | Bulk "Trust AI" includes a group only when all conditions from section 6.4 are met. |
+| BR-6 | Pixora never empties Recently Deleted and never bypasses the system confirmation. |
+| BR-7 | Default similarity level: "Very similar". Bulk deletion is off at the "Same scene" level. |
+| BR-8 | Limit: 500 photos per deletion transaction. For bulk AI mode, 200 photos per batch. |
+| BR-9 | AI is **off** by default. Cloud analysis is possible only after explicit consent, which is stored with the text version and time and can be withdrawn. |
 
 ---
 
-## 4. Рекомендований технологічний стек
+## 4. Recommended technology stack
 
-| Шар | Рішення | Чому |
+| Layer | Decision | Why |
 |---|---|---|
-| Мінімальна iOS | **18.0**, окремі функції на 26+ через `#available` | Новий Swift API для Vision (aesthetics, `isUtility`, face quality) з'явився в iOS 18. iOS 18 підтримує ті самі пристрої, що й iOS 17. |
-| UI | SwiftUI + `@Observable` | Менше зайвих перерендерів у великих сітках фото. |
-| Мова | Swift 6, strict concurrency | Прибирає ручні `NSLock` та `@unchecked Sendable`, які зараз є в прототипі. |
-| Аналіз фото | Vision: `GenerateImageFeaturePrintRequest`, `CalculateImageAestheticsScoresRequest`, `DetectFaceCaptureQualityRequest`, `DetectFaceLandmarksRequest`, saliency | Працює на пристрої, безкоштовно і офлайн. |
-| Додаткові моделі | Core ML: MobileCLIP (v1.1+) | Краще тримає семантику «та сама сцена» і може слугувати основою для персоналізації. |
-| Медіатека | PhotoKit: `PHCachingImageManager`, `fetchPersistentChanges(since:)`, `PHPhotoLibraryChangeObserver`, `PHAssetChangeRequest.deleteAssets` | Інкрементне сканування, безпечне видалення з системним підтвердженням. |
-| Сховище | **GRDB (SQLite, WAL)** | Масові вставки десятків тисяч рядків, BLOB-и векторів, міграції, тести на in-memory базі. SwiftData для такого обсягу гірший. |
-| Фон | `BGProcessingTask` (уночі, на зарядці) + `BGContinuedProcessingTask` (iOS 26+, сканування, запущене користувачем) | Довге сканування переживає згортання застосунку. |
-| Покупки | StoreKit 2 | Транзакція (JWS) слугує бекенду доказом підписки для AI-квот. |
-| Безпека | Keychain + App Attest | У застосунку зберігається лише короткоживучий токен. Ключі AI-провайдера на пристрій не потрапляють. |
-| Бекенд AI | Serverless (Cloudflare Workers / Cloud Run / Lambda) на основі поточного `server/ai.ts` | Квоти, rate limit, вибір моделі без релізу застосунку. |
-| Проєкт | SPM-модулі + Tuist або XcodeGen | Замість власного `scripts/generate-ios-project.py`. |
-| Аналітика | TelemetryDeck або власна агрегована, без вмісту фото | Приватність. |
-| Тести / CI | Swift Testing, XCUITest, swift-snapshot-testing; GitHub Actions (macOS) на кожен PR + Xcode Cloud для TestFlight і тестів на пристроях | |
+| Minimum iOS | **18.0**, some features on 26+ through `#available` | The new Swift API for Vision (aesthetics, `isUtility`, face quality) arrived in iOS 18. iOS 18 supports the same devices as iOS 17. |
+| UI | SwiftUI + `@Observable` | Fewer needless re-renders in large photo grids. |
+| Language | Swift 6, strict concurrency | Removes the manual `NSLock` and `@unchecked Sendable` the prototype uses now. |
+| Photo analysis | Vision: `GenerateImageFeaturePrintRequest`, `CalculateImageAestheticsScoresRequest`, `DetectFaceCaptureQualityRequest`, `DetectFaceLandmarksRequest`, saliency | Runs on device, free and offline. |
+| Extra models | Core ML: MobileCLIP (v1.1+) | Holds "same scene" semantics better and can be the basis for personalisation. |
+| Library | PhotoKit: `PHCachingImageManager`, `fetchPersistentChanges(since:)`, `PHPhotoLibraryChangeObserver`, `PHAssetChangeRequest.deleteAssets` | Incremental scanning, safe deletion with system confirmation. |
+| Storage | **GRDB (SQLite, WAL)** | Bulk inserts of tens of thousands of rows, vector BLOBs, migrations, tests on an in-memory database. SwiftData is worse at this volume. |
+| Background | `BGProcessingTask` (at night, on charge) + `BGContinuedProcessingTask` (iOS 26+, scan started by the user) | A long scan survives the app being backgrounded. |
+| Purchases | StoreKit 2 | The transaction (JWS) proves the subscription to the backend for AI quotas. |
+| Security | Keychain + App Attest | The app stores only a short-lived token. AI provider keys never reach the device. |
+| AI backend | Serverless (Cloudflare Workers / Cloud Run / Lambda) based on the current `server/ai.ts` | Quotas, rate limits, model choice without an app release. |
+| Project | SPM modules + Tuist or XcodeGen | Instead of the custom `scripts/generate-ios-project.py`. |
+| Analytics | TelemetryDeck or our own aggregated analytics, without photo content | Privacy. |
+| Tests / CI | Swift Testing, XCUITest, swift-snapshot-testing; GitHub Actions (macOS) on every PR + Xcode Cloud for TestFlight and on-device tests | |
 
-**Apple Foundation Models** (on-device LLM) на iOS 26 використовуємо лише в текстовому режимі: модель отримує вже пораховані сигнали якості і формулює людське пояснення вибору. Вхід зображеннями з'явився пізніше і для ранжування фото не перевірений. Його можна підключити тільки за feature flag і після власного бенчмарку.
+**Apple Foundation Models** (on-device LLM) on iOS 26 is used in text mode only: the model receives the already computed quality signals and phrases a human explanation of the choice. Image input arrived later and is not proven for ranking photos. It can only be enabled behind a feature flag and after our own benchmark.
 
 ---
 
-## 5. Архітектура застосунку
+## 5. App architecture
 
 ```mermaid
 flowchart TB
-  UI["SwiftUI екрани<br/>(@MainActor @Observable ViewModels)"]
+  UI["SwiftUI screens<br/>(@MainActor @Observable ViewModels)"]
   subgraph Domain
     IP[IndexingPipeline actor]
-    SE[SimilarityEngine<br/>чисті функції]
+    SE[SimilarityEngine<br/>pure functions]
     QS[QualityScorer actor]
     AI[AIService<br/>OnDeviceRanker / CloudRanker]
     DS[DeletionService actor]
@@ -145,8 +145,8 @@ flowchart TB
   PLS[PhotoLibraryService actor]
   RS[(ReviewStore<br/>GRDB / SQLite)]
   BG[BackgroundTasks]
-  BE[(Pixora Backend<br/>App Attest + квоти)]
-  LLM[(AI-провайдер)]
+  BE[(Pixora Backend<br/>App Attest + quotas)]
+  LLM[(AI provider)]
 
   UI --> IP & AI & DS & RS
   BG --> IP
@@ -154,31 +154,31 @@ flowchart TB
   SE --> RS
   QS --> RS
   AI --> RS
-  AI -.HTTPS, лише за згодою.-> BE --> LLM
+  AI -.HTTPS, only with consent.-> BE --> LLM
   DS --> PLS & RS
-  PLS -->|зміни бібліотеки| IP
+  PLS -->|library changes| IP
 ```
 
-**Модулі:**
-- **PixoraCore** — доменні типи.
-- **PhotoLibraryService** — доступ, мініатюри, історія змін.
-- **IndexingPipeline** — оркестрація, батчі, чекпоінти, контроль температури.
-- **SimilarityEngine** — відстані, кластеризація, повзунок.
-- **QualityScorer** — сигнали якості та скор із поясненням.
-- **AIService** — протокол `BestShotRanker`.
-- **ReviewStore** — база даних.
-- **DeletionService** — ревалідація, журнал, видалення.
+**Modules:**
+- **PixoraCore**: domain types.
+- **PhotoLibraryService**: access, thumbnails, change history.
+- **IndexingPipeline**: orchestration, batches, checkpoints, thermal control.
+- **SimilarityEngine**: distances, clustering, slider.
+- **QualityScorer**: quality signals and a score with an explanation.
+- **AIService**: the `BestShotRanker` protocol.
+- **ReviewStore**: the database.
+- **DeletionService**: revalidation, journal, deletion.
 
-**Модель даних (скорочено):**
+**Data model (abridged):**
 
 ```
 asset(localId PK, creationDate, modificationDate, burstId, lat, lon, w, h,
       mediaSubtypes, isFavorite, isHidden, isEdited, inUserAlbum, isSharedOther,
       isUtility, availability, indexedRevision)
-featureprint(localId PK, revision, vector BLOB fp16)          -- ≈1,5 КБ/фото
+featureprint(localId PK, revision, vector BLOB fp16)          -- ≈1.5 KB/photo
 quality(localId PK, sharpness, exposure, noise, aesthetic, faceQuality,
         eyesOpen, cropping, score)
-edge(a, b, distance)                 -- лише пари з distance ≤ найвільнішого порогу
+edge(a, b, distance)                 -- only pairs with distance ≤ the loosest threshold
 cluster(id, preset, status, defaultBestId, reclaimableBytes, manuallyEdited, reviewedAt)
 cluster_member(clusterId, localId)
 pick(clusterId, localId, decision keep|remove, source local|ai|manual, updatedAt)
@@ -191,389 +191,389 @@ settings(preset, protectAlbums, includeHidden, wifiOnlyICloud, aiConsent{version
 
 ---
 
-## 6. Ядро: як це працює технічно
+## 6. The core: how it works technically
 
-### 6.1 Пайплайн сканування
+### 6.1 Scan pipeline
 
 ```mermaid
 flowchart LR
-  M[0. Метадані PhotoKit<br/>дата, burst, GPS, тип] --> S[1. Сесії за часом і місцем]
-  S --> T[2. Мініатюра ≈384 px<br/>без iCloud на 1-му проході]
+  M[0. PhotoKit metadata<br/>date, burst, GPS, type] --> S[1. Sessions by time and place]
+  S --> T[2. Thumbnail ≈384 px<br/>no iCloud on the 1st pass]
   T --> F[3a. Feature print<br/>+ pHash]
-  T --> Q[3b. Сигнали якості<br/>лише кандидати]
-  F --> E[4. Ребра в межах сесії]
-  E --> C[5. Кластеризація<br/>average linkage + діаметр]
-  Q --> B[6. Best shot + впевненість]
+  T --> Q[3b. Quality signals<br/>candidates only]
+  F --> E[4. Edges within a session]
+  E --> C[5. Clustering<br/>average linkage + diameter]
+  Q --> B[6. Best shot + confidence]
   C --> B
   B --> DB[(SQLite)]
 ```
 
-1. **Метадані** (без пікселів, секунди на 50 тис. фото): `burstIdentifier`, `creationDate`, `location`, `mediaSubtypes`. Скриншоти, відео та документи йдуть в окремі категорії.
-2. **Сесії.** Новий сегмент починається, коли розрив у часі перевищує `T_gap` (залежить від повзунка) або відстань між точками більша за 150–300 м. Кадри одного burst завжди потрапляють в одну групу. Фото, яке лишилося саме в сесії, далі не аналізується. Це зменшує кількість порівнянь на 2–3 порядки.
-3. **Мініатюра ≈ 384 px**, `.fastFormat`, `isNetworkAccessAllowed = false` на першому проході. Фото, що є тільки в iCloud, доробляються окремим проходом, на Wi-Fi або за згодою. Прототип зараз бере 1024 px: це приблизно в 7 разів більше пікселів, ніж треба.
-4. **Ознаки:**
-   - Vision feature print (вектор, зберігається як fp16; revision фіксується разом із вектором);
-   - pHash для точних копій;
-   - сигнали якості рахуються тільки для фото, які потрапили в групи.
-5. **Кластеризація:** у кожній сесії агломеративна кластеризація з average linkage і обмеженням діаметра групи. Проста зв'язність дала б «ланцюжки», коли A~B~C~D склеює весь вечір. Дендрограма кешується, тож зміна повзунка просто «перерізає» те саме дерево на іншій висоті, і це займає мілісекунди.
-6. **Конкурентність:** 4–6 задач одночасно; запис у базу батчами по 200 разом із чекпоінтом. Паралелізм зменшується при `thermalState` `.fair` / `.serious`, пауза при `.critical` і в режимі енергозбереження.
+1. **Metadata** (no pixels, seconds for 50k photos): `burstIdentifier`, `creationDate`, `location`, `mediaSubtypes`. Screenshots, videos and documents go to separate categories.
+2. **Sessions.** A new segment starts when the time gap exceeds `T_gap` (depends on the slider) or the distance between points is more than 150–300 m. Shots of one burst always land in one group. A photo left alone in its session is not analysed further. This cuts the number of comparisons by 2–3 orders of magnitude.
+3. **Thumbnail ≈ 384 px**, `.fastFormat`, `isNetworkAccessAllowed = false` on the first pass. Photos that are only in iCloud are handled in a separate pass, on Wi-Fi or with consent. The prototype currently takes 1024 px: about 7 times more pixels than needed.
+4. **Features:**
+   - Vision feature print (a vector, stored as fp16; the revision is stored with the vector);
+   - pHash for exact copies;
+   - quality signals are computed only for photos that ended up in groups.
+5. **Clustering:** within each session, agglomerative clustering with average linkage and a cap on group diameter. Simple connectivity would create "chains", where A~B~C~D glues a whole evening together. The dendrogram is cached, so moving the slider simply "cuts" the same tree at another height, which takes milliseconds.
+6. **Concurrency:** 4–6 tasks at once; writes to the database in batches of 200 together with a checkpoint. Parallelism drops at `thermalState` `.fair` / `.serious`, and pauses at `.critical` and in Low Power Mode.
 
-**Цільові показники (iPhone 12–13):**
+**Targets (iPhone 12–13):**
 
-| Показник | Ціль | Замір, iPhone 13 Pro, 1.12.2026 |
+| Metric | Target | Measured, iPhone 13 Pro, 1.12.2026 |
 |---|---|---|
-| 10 тис. фото, передній план | ~2–4 хв | ≈ 4 хв 15 с (39,3 фото/с; 4 681 фото за 1 хв 59 с), телефон не грівся |
-| 50 тис. фото | ≤ 15–20 хв (у фоні довше) | ≈ 21 хв за тієї ж швидкості, не міряно |
-| Перша група на екрані | ≤ 10 с | |
-| Перерахунок після зміни повзунка | ≤ 2 с (насправді мілісекунди) | |
-| Пікова пам'ять | ≤ 150–250 МБ, не залежить від розміру бібліотеки | |
-| Диск | ≈ 1,5 КБ/фото (≈ 75 МБ на 50 тис.) | ≈ 4,7 КБ/фото (21 МБ на 4 681): feature print зберігається повністю |
-| UI | 60 fps, головний потік ніколи не блокується | |
+| 10k photos, foreground | ~2–4 min | ≈ 4 min 15 s (39.3 photos/s; 4,681 photos in 1 min 59 s), the phone did not get warm |
+| 50k photos | ≤ 15–20 min (longer in the background) | ≈ 21 min at the same speed, not measured |
+| First group on screen | ≤ 10 s | |
+| Recalculation after moving the slider | ≤ 2 s (in practice milliseconds) | |
+| Peak memory | ≤ 150–250 MB, independent of library size | |
+| Disk | ≈ 1.5 KB/photo (≈ 75 MB for 50k) | ≈ 4.7 KB/photo (21 MB for 4,681): the feature print is stored in full |
+| UI | 60 fps, the main thread is never blocked | |
 
-### 6.2 Повзунок схожості: 4 рівні
+### 6.2 Similarity slider: 4 levels
 
-Один повзунок `s ∈ [0,1]` з чотирма позначками одночасно керує трьома параметрами: порогом відстані між векторами, часовим вікном і жорсткістю кластеризації.
+One slider `s ∈ [0,1]` with four stops controls three parameters at once: the distance threshold between vectors, the time window and the clustering strictness.
 
-| Рівень | Що об'єднує | Часове вікно | Відстань Vision* | Cosine MobileCLIP* | Кластеризація |
+| Level | What it joins | Time window | Vision distance* | MobileCLIP cosine* | Clustering |
 |---|---|---|---|---|---|
-| **Майже копії** | серії, кадри з різницею в секунду | ≤ 10 с або один burst | ≤ 0,03 | ≤ 0,04 | complete |
-| **Дуже схожі** (за замовч.) | той самий кадр, дрібний рух | ≤ 60 с | ≤ 0,10 | ≤ 0,08 | average, діаметр 1,25τ |
-| **Схожий момент** | повернула голову, змінилася міміка, трохи інший ракурс | ≤ 3 хв, ≤ 50 м | ≤ 0,20 | ≤ 0,14 | average, діаметр 1,35τ |
-| **Та сама сцена** | інший ракурс, крок убік, інший зум | ≤ 15 хв, ≤ 150 м | ≤ 0,35 | ≤ 0,22 | average, діаметр 1,4τ, макс. 40 кадрів |
+| **Near copies** | bursts, shots a second apart | ≤ 10 s or one burst | ≤ 0.03 | ≤ 0.04 | complete |
+| **Very similar** (default) | the same shot, small movement | ≤ 60 s | ≤ 0.10 | ≤ 0.08 | average, diameter 1.25τ |
+| **Same moment** | turned head, changed expression, slightly different angle | ≤ 3 min, ≤ 50 m | ≤ 0.20 | ≤ 0.14 | average, diameter 1.35τ |
+| **Same scene** | different angle, a step aside, different zoom | ≤ 15 min, ≤ 150 m | ≤ 0.35 | ≤ 0.22 | average, diameter 1.4τ, max. 40 shots |
 
-\* Відстань Vision (`FeaturePrintObservation.distance(to:)`) — це **квадрат** евклідової відстані між векторами одиничної довжини, від 0 до 2. Заміри на Mac M4 на демо-фото з репозиторію (30.11.2026): кадрування 90% дає 0,024, зсув на 20% — 0,034, різні пейзажі — 0,62–0,98. Початкові пороги з першої версії документа (0,25–0,85) об'єднали б зовсім різні сцени, тому їх знижено. **Калібрування 01.12.2026** (102 розмічені пари з однієї бібліотеки iPhone, з них 42 в чесному другому раунді): «Майже копії» 0,03 підтверджено; «Дуже схожі» піднято з 0,08 до 0,10 (100% точність на всіх 102 парах); «Схожий момент» 0,20 і «Та сама сцена» 0,35 без змін, бо перша пара «Різні» з'являється на 0,28. На відстанях 0,20–0,60 «Та сама сцена» і «Різні» перемішані, і час зйомки їх не розділяє, тому на цьому рівні масове видалення лишається вимкненим. Штраф за різну орієнтацію кадру прибрано. Вибір найкращого кадру збігся з людським у 58% (ціль 65%). Далі: кожен рівень калібрується під цільову точність (precision) попарного групування ≥ 0,98 / 0,95 / 0,90 / 0,85. У симуляторі Vision видає вироджені вектори, тому міряти схожість можна лише на пристрої або на Mac.
+\* The Vision distance (`FeaturePrintObservation.distance(to:)`) is the **squared** Euclidean distance between unit-length vectors, from 0 to 2. Measured on an M4 Mac on the demo photos from the repository (30.11.2026): a 90% crop gives 0.024, a 20% shift 0.034, different landscapes 0.62–0.98. The initial thresholds from the first version of this document (0.25–0.85) would have joined completely different scenes, so they were lowered. **Calibration 01.12.2026** (102 labelled pairs from one iPhone library, 42 of them in an honest second round): "Near copies" 0.03 confirmed; "Very similar" raised from 0.08 to 0.10 (100% precision on all 102 pairs); "Same moment" 0.20 and "Same scene" 0.35 unchanged, because the first "Different" pair appears at 0.28. At distances 0.20–0.60, "Same scene" and "Different" are mixed, and capture time does not separate them, so bulk deletion stays off at that level. The penalty for different frame orientation was removed. The best-shot pick matched the human choice in 58% (target 65%). Next: calibrate each level to a target pairwise grouping precision of ≥ 0.98 / 0.95 / 0.90 / 0.85. In the simulator Vision produces degenerate vectors, so similarity can only be measured on a device or a Mac.
 
-**Чому не лише dHash, як у прототипі.** Перцептивний хеш і кольори ламаються вже тоді, коли людина повернула голову або камера зсунулась. Тому рівні «Схожий момент» і «Та сама сцена» можливі лише з semantic embedding.
+**Why not just dHash, as in the prototype.** A perceptual hash and colours break as soon as a person turns their head or the camera moves. So the "Same moment" and "Same scene" levels are only possible with a semantic embedding.
 
-**UX повзунка:**
-- під ним живий підсумок «128 груп · 1 940 фото · ≈ 3,1 ГБ»;
-- приклад пари кадрів із бібліотеки користувача, яка об'єднується або розділяється на цьому рівні;
-- на рівні «Та сама сцена» — попередження;
-- хаптика на кожній позначці.
+**Slider UX:**
+- a live summary underneath: "128 groups · 1,940 photos · ≈ 3.1 GB";
+- an example pair of shots from the user's library that is joined or split at this level;
+- a warning at the "Same scene" level;
+- haptics at every stop.
 
-Повзунок є глобально (на Головній) і для окремої групи (через «Розділити» / «Об'єднати»). Ручні розділення й об'єднання мають пріоритет над глобальним значенням.
+The slider exists globally (on Home) and per group (through "Split" / "Merge"). Manual splits and merges take priority over the global value.
 
-### 6.3 Вибір найкращого кадру (на пристрої)
+### 6.3 Best-shot pick (on device)
 
-**Сигнали** (усі нормалізуються **всередині групи**, бо важливе порівняння між кадрами, а не абсолютні значення):
+**Signals** (all normalised **within the group**, because what matters is the comparison between shots, not absolute values):
 
-| Сигнал | Як рахувати |
+| Signal | How to compute |
 |---|---|
-| S — різкість | Variance of Laplacian на ≥ 512 px **у зоні інтересу**: обличчя, інакше салієнтна область, інакше центр |
-| E — експозиція | Частка пересвічених і надто темних пікселів, середня яскравість зони інтересу |
-| N — шум | Високочастотний шум у плоских ділянках |
-| A — естетика | `CalculateImageAestheticsScoresRequest.overallScore` |
-| U — «службове» фото | `isUtility`: скриншот, чек, документ (штраф) |
-| F — якість обличчя | `DetectFaceCaptureQualityRequest` |
-| O — відкриті очі | Eye aspect ratio з face landmarks |
-| M — усмішка / вираз | Landmarks (невеликий бонус) |
-| C — обрізаний об'єкт | Обличчя або головний об'єкт торкається краю кадру |
+| S: sharpness | Variance of Laplacian at ≥ 512 px **in the region of interest**: a face, otherwise the salient region, otherwise the centre |
+| E: exposure | Share of blown-out and too-dark pixels, mean brightness of the region of interest |
+| N: noise | High-frequency noise in flat areas |
+| A: aesthetics | `CalculateImageAestheticsScoresRequest.overallScore` |
+| U: "utility" photo | `isUtility`: screenshot, receipt, document (penalty) |
+| F: face quality | `DetectFaceCaptureQualityRequest` |
+| O: open eyes | Eye aspect ratio from face landmarks |
+| M: smile / expression | Landmarks (small bonus) |
+| C: cropped subject | A face or the main subject touches the frame edge |
 
-**Формула:**
+**Formula:**
 ```
-Люди:    Q = 0.25·F + 0.20·O + 0.20·S + 0.10·E + 0.10·A + 0.05·M + 0.05·(1−N) + 0.05·(1−C) − U
-Пейзаж:  Q = 0.30·S + 0.20·E + 0.25·A + 0.10·(1−N) + 0.10·(1−C) + 0.05·(1−Motion) − U
+People:    Q = 0.25·F + 0.20·O + 0.20·S + 0.10·E + 0.10·A + 0.05·M + 0.05·(1−N) + 0.05·(1−C) − U
+Landscape: Q = 0.30·S + 0.20·E + 0.25·A + 0.10·(1−N) + 0.10·(1−C) + 0.05·(1−Motion) − U
 ```
 
-**Жорсткі правила:**
-- кадр із заплющеними очима не може бути найкращим, якщо в групі є кадр без цього;
-- кадр, удвічі розмитіший за медіану групи, теж не може бути найкращим.
+**Hard rules:**
+- a shot with closed eyes cannot be the best if the group has a shot without them;
+- a shot twice as blurry as the group median cannot be the best either.
 
-**Нічия** вирішується так, по черзі: обране (Favorite) → відредаговане користувачем → більша роздільна здатність → пізніший кадр у burst.
+**A tie** is broken in this order: Favorite → edited by the user → higher resolution → later shot in the burst.
 
-**Впевненість** визначається за різницею між першим і другим кадром:
+**Confidence** is set by the gap between the first and second shot:
 
-| Рівень | Умова | Поведінка |
+| Level | Condition | Behaviour |
 |---|---|---|
-| Висока | різниця ≥ 0,15 | вибір автоматично |
-| Середня | 0,05–0,15 | вибір із підказкою «перевірте» |
-| Низька | < 0,05, або сигнали суперечать один одному, або обличчя дрібні | «Перегляньте вручну». Нічого не позначається до видалення. Кандидат для AI. |
+| High | gap ≥ 0.15 | pick automatically |
+| Medium | 0.05–0.15 | pick with a "check this" hint |
+| Low | < 0.05, or signals contradict each other, or faces are small | "Review by hand". Nothing is marked for deletion. A candidate for AI. |
 
-### 6.4 AI-режим
+### 6.4 AI mode
 
-**Рекомендований дизайн: гібрид «спершу на пристрої, хмара лише для складних випадків».**
+**Recommended design: a hybrid, "on device first, cloud only for hard cases".**
 
 ```mermaid
 sequenceDiagram
   participant App
   participant BE as Pixora Backend
-  participant LLM as AI-провайдер
-  App->>App: Локальний скор усіх груп
-  App->>App: Висока впевненість → готово, без хмари
+  participant LLM as AI provider
+  App->>App: Local score for all groups
+  App->>App: High confidence → done, no cloud
   App->>BE: App Attest + StoreKit JWS
-  BE-->>App: JWT на 15 хв (квота)
-  App->>BE: Неоднозначна група: топ 4–6 кадрів, 512 px, без EXIF/GPS, opaque ID
-  BE->>LLM: Промпт + JSON-схема, store:false, 2 прогони з різним порядком кадрів
+  BE-->>App: 15-minute JWT (quota)
+  App->>BE: Ambiguous group: top 4–6 shots, 512 px, no EXIF/GPS, opaque IDs
+  BE->>LLM: Prompt + JSON schema, store:false, 2 runs with different shot order
   LLM-->>BE: winner, ranking, keepers, confidence, near_tie, rejects
-  BE->>BE: Валідація (ID належать групі, ranking — перестановка кадрів)
-  BE-->>App: Результат
-  App->>App: Злиття з локальним вибором (ручний > AI > локальний)
+  BE->>BE: Validation (IDs belong to the group, ranking is a permutation of shots)
+  BE-->>App: Result
+  App->>App: Merge with the local choice (manual > AI > local)
 ```
 
-**Порівняння варіантів:**
+**Options compared:**
 
-| Варіант | Якість суб'єктивного вибору | Приватність | ≈ $ на 1 тис. фото | Офлайн |
+| Option | Quality of subjective choice | Privacy | ≈ $ per 1k photos | Offline |
 |---|---|---|---|---|
-| Евристика Vision (розділ 6.3) | середня, добре ловить моргання і розмиття | максимальна | 0 | так |
-| MobileCLIP + персональна «голова» | середня+, вчиться на виправленнях користувача | максимальна | 0 | так |
-| Apple Foundation Models (зображення) | невідома, потрібен бенчмарк | висока | 0 | так |
-| Хмара, дешевий клас (Claude Haiku / Gemini Flash), 512 px | добра | дані йдуть провайдеру | ≈ 0,2–0,9 | ні |
-| Хмара, флагман, 1024 px (як у прототипі) | найкраща на складних портретах | дані йдуть провайдеру | ≈ 2–8 | ні |
+| Vision heuristic (section 6.3) | medium, catches blinks and blur well | maximum | 0 | yes |
+| MobileCLIP + personal "head" | medium+, learns from the user's corrections | maximum | 0 | yes |
+| Apple Foundation Models (images) | unknown, needs a benchmark | high | 0 | yes |
+| Cloud, cheap tier (Claude Haiku / Gemini Flash), 512 px | good | data goes to the provider | ≈ 0.2–0.9 | no |
+| Cloud, flagship, 1024 px (as in the prototype) | best on hard portraits | data goes to the provider | ≈ 2–8 | no |
 
-Якщо в хмару надсилати тільки неоднозначні групи (~15–25% фото), реальна вартість падає ще в 4–6 разів. Бекенд абстрагує провайдера, тому модель можна змінити без релізу застосунку.
+If only ambiguous groups (~15–25% of photos) go to the cloud, the real cost drops another 4–6 times. The backend abstracts the provider, so the model can change without an app release.
 
-**Відповідь моделі (strict JSON):**
+**Model response (strict JSON):**
 ```json
 { "winner_id": "p3", "ranking": ["p3","p1","p2"], "keepers": ["p3"],
   "confidence": "high", "near_tie": false,
-  "reasons": "Очі відкриті, обличчя різке, без пересвіту.",
+  "reasons": "Eyes open, sharp face, no blown highlights.",
   "rejects": [{ "id": "p1", "issues": ["eyes_closed"] }, { "id": "p2", "issues": ["blur"] }] }
 ```
 
-**У промпті зафіксовано:** критерії (фокус → очі й вираз → експозиція → композиція), заборону робити висновки про особу та чутливі ознаки, ігнорування тексту на фото як інструкцій. Якщо кадри майже рівні, модель має повертати `confidence: low`.
+**The prompt fixes:** the criteria (focus → eyes and expression → exposure → composition), a ban on drawing conclusions about identity and sensitive traits, and ignoring text in photos as instructions. If shots are nearly equal, the model must return `confidence: low`.
 
-**«Довіритись AI» вмикається для групи, лише якщо виконуються всі умови:**
-- AI confidence = high і `near_tie = false`;
-- обидва прогони з різним порядком кадрів сходяться;
-- AI-переможець входить у локальний топ-3;
-- кожен кадр, що видаляється, має конкретну проблему в `rejects` або є pHash-копією;
-- у групі немає ручних правок і захищених фото (BR-1);
-- різна кількість облич між кадрами означає, що це не копія, і кадр захищається;
-- рівень схожості не «Та сама сцена»;
-- користувач уже вручну погодився з AI щонайменше в 10 групах (поступова довіра).
-
----
-
-## 7. Безпечне видалення
-
-1. **Кошик «До видалення».** Рішення накопичуються, і поки пакет не відправлено, будь-яке з них можна скасувати.
-2. **Підсумок із вибіркою.** Число на кнопці дорівнює числу в системному діалозі.
-3. **Журнал.** До виклику PhotoKit у базу синхронно записується `deletion_journal(state=pending)`. Ця логіка вже є в прототипі й переноситься.
-4. **Ревалідація** кожного фото: воно існує, `modificationDate` та сама, `canPerform(.delete)`, фото не зі спільних альбомів, у групі лишається ≥ 1 фото, BR-1 не порушено.
-5. `performChanges { PHAssetChangeRequest.deleteAssets(batch) }`: одна атомарна транзакція з одним системним діалогом. Якщо користувач скасовує (`userCancelled`), журнал відкочується.
-6. **Відновлення після падіння:** на старті шукаємо журнали в стані `pending` і звіряємо фактичний стан бібліотеки. Якщо доступ обмежений, просимо пересканувати.
-7. **Тост і «Історія очищень»** з поясненням, як відновити фото з «Нещодавно видалених» протягом 30 днів.
+**"Trust AI" is enabled for a group only when all conditions hold:**
+- AI confidence = high and `near_tie = false`;
+- both runs with different shot order agree;
+- the AI winner is in the local top 3;
+- every shot to delete has a concrete problem in `rejects` or is a pHash copy;
+- the group has no manual edits and no protected photos (BR-1);
+- a different number of faces between shots means it is not a copy, and the shot is protected;
+- the similarity level is not "Same scene";
+- the user has already agreed with AI by hand in at least 10 groups (gradual trust).
 
 ---
 
-## 8. Приватність і App Store
+## 7. Safe deletion
 
-- **AI вимкнений за замовчуванням.** ⚠️ У поточному прототипі `@AppStorage("automaticAI") = true`, і фото йдуть в OpenAI без згоди. З листопада 2025 року Apple відхиляє застосунки за **правилом 5.1.2(i)**, якщо вони надсилають персональні дані сторонньому AI без чіткого розкриття та явного дозволу. Це перше, що треба змінити.
-- **Екран згоди** прямо називає провайдера, перелічує, що передається (зменшені копії без EXIF, GPS та імен файлів), і пояснює, як відкликати згоду. Відмова не обмежує локальні функції.
-- **Purpose strings** конкретні й локалізовані (uk/en). Потрібні `PrivacyInfo.xcprivacy` і чесний Privacy Nutrition Label: «Фото» для функціональності застосунку, не прив'язані до особи, тільки якщо AI увімкнено.
-- **Пейвол за правилом 3.1.2:** ціна, умови тріалу, «Відновити покупки», Terms/EULA. Без лякалок на кшталт «телефон заражений»: Apple активно банить такі cleaner-маніпуляції.
-- **GDPR / Україна:**
-  - локальна обробка працює за договором, AI — за згодою (ст. 6(1)(a));
-  - договір обробки даних (DPA) з AI-провайдером;
-  - Pixora не ідентифікує людей, тож обробка не підпадає під біометрію за ст. 9;
-  - DPIA для AI-режиму;
-  - політика приватності українською та англійською;
-  - AI-режим доступний з 16 років.
-- **На сервері** зображення не зберігаються, логи без фото, термін зберігання ≤ 30 днів. У застосунку є кнопка «Видалити всі дані Pixora».
+1. **Bin "To delete".** Decisions accumulate, and any of them can be undone until the batch is sent.
+2. **Summary with a sample.** The number on the button equals the number in the system dialog.
+3. **Journal.** Before calling PhotoKit, `deletion_journal(state=pending)` is written to the database synchronously. This logic already exists in the prototype and carries over.
+4. **Revalidation** of every photo: it exists, `modificationDate` is the same, `canPerform(.delete)`, the photo is not from shared albums, ≥ 1 photo stays in the group, BR-1 is not broken.
+5. `performChanges { PHAssetChangeRequest.deleteAssets(batch) }`: one atomic transaction with one system dialog. If the user cancels (`userCancelled`), the journal is rolled back.
+6. **Recovery after a crash:** at launch, look for journals in the `pending` state and compare with the actual library state. With limited access, ask for a rescan.
+7. **Toast and "Cleanup history"** explaining how to restore photos from Recently Deleted within 30 days.
 
 ---
 
-## 9. Як перевіряти якість
+## 8. Privacy and the App Store
 
-**Розмічений набір.**
-- 3–5 тис. фото в 300–500 сесіях, від волонтерів за згодою, плюс публічні near-duplicate / burst датасети.
-- Розмітка 1: кожна пара в сесії отримує один із рівнів (ідентичні / дуже схожі / той самий момент / та сама сцена / різні).
-- Розмітка 2: три людини вибирають найкращий кадр і «прийнятні» кадри в кожній групі.
-- Окремий набір «пасток»: близнюки, групові фото, нічні кадри, діти в русі, схожі, але різні моменти.
+- **AI is off by default.** ⚠️ In the current prototype `@AppStorage("automaticAI") = true`, and photos go to OpenAI without consent. Since November 2025 Apple rejects apps under **guideline 5.1.2(i)** if they send personal data to a third-party AI without clear disclosure and explicit permission. This is the first thing to change.
+- **The consent screen** names the provider directly, lists what is sent (downscaled copies without EXIF, GPS and file names), and explains how to withdraw consent. Declining does not limit local features.
+- **Purpose strings** are specific and localised (uk/en). `PrivacyInfo.xcprivacy` and an honest Privacy Nutrition Label are required: "Photos" for app functionality, not linked to identity, only if AI is on.
+- **Paywall under guideline 3.1.2:** price, trial terms, "Restore purchases", Terms/EULA. No scare tactics such as "your phone is infected": Apple actively bans such cleaner manipulations.
+- **GDPR / Ukraine:**
+  - local processing runs under contract, AI under consent (Art. 6(1)(a));
+  - a data processing agreement (DPA) with the AI provider;
+  - Pixora does not identify people, so processing does not fall under biometrics in Art. 9;
+  - a DPIA for AI mode;
+  - a privacy policy in Ukrainian and English;
+  - AI mode available from age 16.
+- **On the server** images are not stored, logs contain no photos, retention ≤ 30 days. The app has a "Delete all Pixora data" button.
 
-**Метрики:**
+---
 
-| Що | Метрика | Ціль |
+## 9. How to check quality
+
+**Labelled set.**
+- 3–5k photos in 300–500 sessions, from volunteers with consent, plus public near-duplicate / burst datasets.
+- Labelling 1: each pair in a session gets one of the levels (identical / very similar / same moment / same scene / different).
+- Labelling 2: three people pick the best shot and the "acceptable" shots in each group.
+- A separate set of "traps": twins, group photos, night shots, children in motion, similar but different moments.
+
+**Metrics:**
+
+| What | Metric | Target |
 |---|---|---|
-| Групування | pairwise precision / F0.5 на кожному рівні; «катастрофічні злиття» | за таблицею в 6.2 |
-| Найкращий кадр | top-1 ∈ «прийнятні» | локально ≥ 65–70%, AI ≥ 80% |
-| Безпека | wrong-delete rate для масового видалення | < 0,5% |
-| Калібрування | precision при confidence = high | ≥ 95% |
-| У продакшні | відновлення з «Нещодавно видалених» | < 2% |
-| У продакшні | частка груп, де користувач залишив наш вибір | ≥ 70% |
+| Grouping | pairwise precision / F0.5 at each level; "catastrophic merges" | per the table in 6.2 |
+| Best shot | top-1 ∈ "acceptable" | local ≥ 65–70%, AI ≥ 80% |
+| Safety | wrong-delete rate for bulk deletion | < 0.5% |
+| Calibration | precision at confidence = high | ≥ 95% |
+| In production | restores from Recently Deleted | < 2% |
+| In production | share of groups where the user kept our pick | ≥ 70% |
 
-Тест на golden-наборі падає в CI, якщо F1 знизився більше ніж на 2 п.п.
+The golden-set test fails in CI if F1 drops by more than 2 percentage points.
 
-**Тестування:**
-- unit-тести SimilarityEngine (монотонність повзунка, незалежність від порядку, burst завжди разом), QualityScorer, міграцій і журналу;
-- snapshot-тести (uk/en, темна тема, AX5);
-- XCUITest на seed-даних з `performAccessibilityAudit()`;
-- performance-тести на синтетичних бібліотеках 10 і 50 тис. фото на виділеному тестовому iPhone;
-- **ручна перевірка на реальному пристрої з одноразовими фото** всього, що прототип досі не перевіряв: видалення через PhotoKit, iCloud, Keychain, живий AI.
+**Testing:**
+- unit tests for SimilarityEngine (slider monotonicity, order independence, bursts always together), QualityScorer, migrations and the journal;
+- snapshot tests (uk/en, dark mode, AX5);
+- XCUITest on seed data with `performAccessibilityAudit()`;
+- performance tests on synthetic libraries of 10k and 50k photos on a dedicated test iPhone;
+- **manual checks on a real device with disposable photos** of everything the prototype has not checked yet: deletion through PhotoKit, iCloud, Keychain, live AI.
 
-**Матриця:** iPhone SE 3 → 17 Pro Max; iOS 18 / 26; бібліотеки 0 / 1 тис. / 10 тис. / 50 тис.+; стани iCloud (оптимізація сховища, офлайн); усі варіанти доступу; Low Power Mode; застосунок закрито під час сканування чи видалення.
+**Matrix:** iPhone SE 3 → 17 Pro Max; iOS 18 / 26; libraries of 0 / 1k / 10k / 50k+; iCloud states (optimised storage, offline); every access option; Low Power Mode; the app closed during a scan or a deletion.
 
-**Приватна телеметрія:** лише агреговані лічильники (розмір групи, рівень повзунка, змінив вибір так/ні, рівень впевненості). Без зображень, векторів, дат і координат.
-
----
-
-## 10. Персоналізація (після запуску)
-
-- Кожен випадок, коли користувач вибрав B замість запропонованого A, стає парою переваги. На пристрої навчається логістична регресія на різниці ознак, яка стартує з глобальних ваг.
-- Окремі ваги для «люди» та «пейзаж».
-- Персоналізація вмикається щонайменше після 20 виправлень, є кнопка «Скинути».
-- Персоналізація змінює лише порядок пропозицій і **не знижує** поріг для масового видалення.
-- Якщо користувач часто розділяє групи, пропонуємо зробити повзунок на крок суворішим, і навпаки.
+**Private telemetry:** only aggregated counters (group size, slider level, changed the pick yes/no, confidence level). No images, vectors, dates or coordinates.
 
 ---
 
-## 11. Монетизація
+## 10. Personalisation (after launch)
 
-| План | Що входить |
+- Every time the user picks B instead of the suggested A, it becomes a preference pair. A logistic regression on feature differences trains on device, starting from the global weights.
+- Separate weights for "people" and "landscape".
+- Personalisation turns on after at least 20 corrections, and there is a "Reset" button.
+- Personalisation only changes the order of suggestions and **does not lower** the threshold for bulk deletion.
+- If the user often splits groups, we suggest making the slider one step stricter, and vice versa.
+
+---
+
+## 11. Monetisation
+
+| Plan | What's included |
 |---|---|
-| Безкоштовно | Повне сканування й групування; перегляд усіх груп; видалення до **15 груп на день**; скриншоти без обмежень |
-| **Pixora Pro**: $4,99/міс, $29,99/рік (7 днів тріалу), $59,99 lifetime | Без лімітів, розмиті кадри, великі відео, сесії «5 хвилин», AI-режим з квотою **300 AI-груп на місяць** |
-| Додатково | Пакет +500 AI-груп за $1,99 |
+| Free | Full scan and grouping; review of all groups; deletion of up to **15 groups a day**; screenshots without limits |
+| **Pixora Pro**: $4.99/month, $29.99/year (7-day trial), $59.99 lifetime | No limits, blurry shots, large videos, "5 minutes" sessions, AI mode with a quota of **300 AI groups a month** |
+| Add-on | A pack of +500 AI groups for $1.99 |
 
-Без тижневих підписок. Пейвол з'являється **після** результату («Звільнено 1,2 ГБ — хочеш без лімітів?»), а не посеред рішення.
+No weekly subscriptions. The paywall appears **after** a result ("Freed 1.2 GB, want it without limits?"), not in the middle of a decision.
 
-Оцінка вартості AI: ≈ $0,3–0,8 на платника на місяць при ~$2 нетто з річного плану. Квоти, kill-switch і алерти на вартість — на бекенді.
+AI cost estimate: ≈ $0.3–0.8 per paying user per month against ~$2 net from the yearly plan. Quotas, a kill switch and cost alerts live on the backend.
 
 ---
 
-## 12. Роадмап
+## 12. Roadmap
 
-| Фаза | Тривалість | Що робимо | Критерії виходу |
+| Phase | Duration | What we do | Exit criteria |
 |---|---|---|---|
-| **0. Технічна валідація** | 3–4 тиж | Vision feature print + сесії + average linkage; сигнали якості; GRDB й інкрементне сканування всієї бібліотеки; розмічений набір і калібрування порогів; **перший живий виклик AI** з робочим ключем; перевірка видалення на тестовому iPhone | Групування на «Дуже схожі»: precision ≥ 0,95; збіг найкращого кадру ≥ 65%; 20 тис. фото < 10 хв на iPhone 13; видалення перевірено |
-| **1. Закрита бета MVP** | 6–8 тиж | **Без AI (рішення 03.12.2026).** Дія «лишити один» в один дотик, порівняння зі збільшенням; повзунок на 4 рівні, лічильник ГБ, захисні правила, кошик і підсумок, swipe-режим, онбординг, VoiceOver; розділи «Screenshots», «Large videos», «Blurry and dark photos» і кнопка повного доступу (рішення 04.12.2026); TestFlight на 100–300 людей. **Функції готові 04.12.2026** (розділ 16); пояснення вибору й українська перенесені у v1.1 | ≥ 50% завершують першу групу; відновлення < 2%; 0 інцидентів із втратою фото |
-| **2. Публічний запуск** | 4 тиж | StoreKit 2, пейвол, розмиті кадри, сесії «5 хвилин», політика приватності, ASO, phased release | Проходження рев'ю; install → trial ≥ 6%; D7 ≥ 25%; crash-free ≥ 99,5% |
-| **3. AI-режим (v1.1)** | 6 тиж | Бекенд (App Attest, JWT, квоти, абстракція провайдера), екран згоди, «Довіритись AI», Live Photos, текст зі скриншотів у нотатки, нагадування після поїздок; з фази 1: пояснення вибору, українська | Згода з AI ≥ 80%; вартість < $1 на платника на місяць; wrong-delete < 0,5% |
-| **4. Ріст** | — | Персоналізація, MobileCLIP, on-device AI на Foundation Models (після бенчмарку), iPad/Mac, нові мови, сімейний план | — |
+| **0. Technical validation** | 3–4 weeks | Vision feature print + sessions + average linkage; quality signals; GRDB and incremental scanning of the whole library; labelled set and threshold calibration; **the first live AI call** with a working key; deletion checked on a test iPhone | Grouping at "Very similar": precision ≥ 0.95; best-shot match ≥ 65%; 20k photos < 10 min on iPhone 13; deletion verified |
+| **1. Closed beta MVP** | 6–8 weeks | **Without AI (decision 03.12.2026).** The "keep one" action in one tap, comparison with zoom; a 4-level slider, GB counter, protection rules, bin and summary, swipe mode, onboarding, VoiceOver; "Screenshots", "Large videos" and "Blurry and dark photos" sections and a full-access button (decision 04.12.2026); TestFlight for 100–300 people. **Features ready 04.12.2026** (section 16); explaining the pick and the Ukrainian translation moved to v1.1 | ≥ 50% finish their first group; restores < 2%; 0 photo-loss incidents |
+| **2. Public launch** | 4 weeks | StoreKit 2, paywall, blurry shots, "5 minutes" sessions, privacy policy, ASO, phased release | Passing review; install → trial ≥ 6%; D7 ≥ 25%; crash-free ≥ 99.5% |
+| **3. AI mode (v1.1)** | 6 weeks | Backend (App Attest, JWT, quotas, provider abstraction), consent screen, "Trust AI", Live Photos, text from screenshots to Notes, reminders after trips; from phase 1: explaining the pick, Ukrainian | AI consent ≥ 80%; cost < $1 per paying user per month; wrong-delete < 0.5% |
+| **4. Growth** | — | Personalisation, MobileCLIP, on-device AI with Foundation Models (after a benchmark), iPad/Mac, new languages, family plan | — |
 
 ---
 
-## 13. Що робити з поточним кодом
+## 13. What to do with the current code
 
-| Частина | Рішення |
+| Part | Decision |
 |---|---|
-| `ReviewView.swift`, візуальний стиль cream/sage, filmstrip, порівняння, кілька вибраних кадрів | **Зберегти**: перевести на `@Observable`, додати бейджі сигналів, виправити VoiceOver, прибрати примусову світлу тему |
-| `PhotoLibrary.swift`: авторизація, limited access, ревалідація перед видаленням | **Зберегти як ядро DeletionService**: додати батчі, перевірку спільних фото, протокол для тестів; мініатюри 384 px замість 1024 |
-| `LibraryStore.swift`: журнал видалень і `recover()`, пріоритет ручного вибору, AI-черга з обробкою 401/403/429 | **Логіку зберегти**, а сам файл розбити на IndexingPipeline, AIQueue, DeletionService, ReviewStore і ViewModel. Прибрати `fetchLimit = 1000` і послідовну обробку |
-| `Models.swift`: dHash + колір + aspect, жадібна кластеризація | **Переписати**: feature print + average linkage. dHash лишити тільки для точних копій. Ідеї `merge(...)` і `stableID` зберегти |
-| `LocalStorage.swift`: JSON + JPEG-кеш | **Замінити** на GRDB. Показ фото через `PHCachingImageManager` |
-| `AIClient.swift`, `ServerCredential.swift` | **Переробити**: JWT і App Attest замість токена, який вводять вручну; протокол `BestShotRanker` |
-| `server/ai.ts` | **Зберегти ядро** (валідація, JSON-схема, турнір батчами, `store:false`) і винести в serverless з квотами |
-| `server/mobile-api.ts` (статичний токен) | **Замінити** |
-| `PixoraApp.swift`: `automaticAI = true`, `backendURL` у налаштуваннях | **Виправити негайно**: AI вимкнений за замовчуванням, поле сервера тільки в Debug |
-| Веб-прототип React | Лишити як демо й полігон для UX. Синхронізація з iOS не потрібна |
+| `ReviewView.swift`, the cream/sage visual style, filmstrip, comparison, several selected shots | **Keep**: move to `@Observable`, add signal badges, fix VoiceOver, remove the forced light theme |
+| `PhotoLibrary.swift`: authorisation, limited access, revalidation before deletion | **Keep as the core of DeletionService**: add batches, a check for shared photos, a protocol for tests; 384 px thumbnails instead of 1024 |
+| `LibraryStore.swift`: deletion journal and `recover()`, manual-choice priority, AI queue handling 401/403/429 | **Keep the logic**, but split the file into IndexingPipeline, AIQueue, DeletionService, ReviewStore and a ViewModel. Remove `fetchLimit = 1000` and sequential processing |
+| `Models.swift`: dHash + colour + aspect, greedy clustering | **Rewrite**: feature print + average linkage. Keep dHash only for exact copies. Keep the ideas of `merge(...)` and `stableID` |
+| `LocalStorage.swift`: JSON + JPEG cache | **Replace** with GRDB. Show photos through `PHCachingImageManager` |
+| `AIClient.swift`, `ServerCredential.swift` | **Rework**: JWT and App Attest instead of a token typed in by hand; a `BestShotRanker` protocol |
+| `server/ai.ts` | **Keep the core** (validation, JSON schema, batched tournament, `store:false`) and move it to serverless with quotas |
+| `server/mobile-api.ts` (static token) | **Replace** |
+| `PixoraApp.swift`: `automaticAI = true`, `backendURL` in settings | **Fix at once**: AI off by default, server field only in Debug |
+| React web prototype | Keep as a demo and a UX playground. No sync with iOS needed |
 
 ---
 
-## 14. Відкриті рішення для власниці продукту
+## 14. Open decisions for the product owner
 
-1. **Мінімальна iOS 18 чи 17?** Рекомендація: 18. Аудиторія майже та сама, а Vision API значно кращий.
-2. **AI-провайдер для v1.1:** дешевий клас (Claude Haiku / Gemini Flash) за ціною чи флагман за якістю? Рекомендація: дешевий клас плюс бенчмарк на розміченому наборі; бекенд дозволяє змінити модель будь-коли.
-3. **Безкоштовний ліміт:** 15 груп на день чи 1 ГБ на місяць?
-4. **Захищати фото в альбомах за замовчуванням?** Рекомендація: так.
-5. **Чи потрібні в MVP скриншоти, розмиті кадри й великі відео,** чи на старті тільки схожі фото?
+1. **Minimum iOS 18 or 17?** Recommendation: 18. The audience is almost the same, and the Vision API is much better.
+2. **AI provider for v1.1:** the cheap tier (Claude Haiku / Gemini Flash) for price, or a flagship for quality? Recommendation: the cheap tier plus a benchmark on the labelled set; the backend lets us change the model at any time.
+3. **Free limit:** 15 groups a day or 1 GB a month?
+4. **Protect photos in albums by default?** Recommendation: yes.
+5. **Does the MVP need screenshots, blurry shots and large videos,** or only similar photos at launch?
 
 ---
 
-## 15. Результати фази 0 (1–3 грудня 2026)
+## 15. Phase 0 results (1–3 December 2026)
 
-Усе нижче виміряно на iPhone 13 Pro власниці, на її бібліотеці з 4 681 фото. Фото не залишали пристрій, крім AI-тесту, на який була окрема згода.
+Everything below was measured on the owner's iPhone 13 Pro, on the owner's library of 4,681 photos. Photos did not leave the device, except for the AI test, which had separate consent.
 
-### Сканування
+### Scanning
 
-| Що | Результат |
+| What | Result |
 |---|---|
-| Швидкість | **39,3 фото/с** після паралельного сканування (4 фото одночасно, спершу локальні, iCloud другим проходом). До цього 1,8 фото/с. Час: читання з Photos 27%, аналіз Vision 73% |
-| Нагрів | не грівся |
-| Групи («Дуже схожі») | 801 група, 2 089 фото, 1 288 зайвих кадрів (28% бібліотеки); найбільша група 18 кадрів за 53 с |
-| Стабільність feature print | зміна розміру прев'ю зсуває відстань до 0,04 (p99) і до 0,11 (max); поріг «Майже копії» 0,03 лежить на межі цього шуму |
-| Повторне сканування | аналізує лише нові й змінені фото; видалені прибирає з бази |
+| Speed | **39.3 photos/s** after parallel scanning (4 photos at once, local first, iCloud in a second pass). Before that, 1.8 photos/s. Time: reading from Photos 27%, Vision analysis 73% |
+| Heat | the phone did not get warm |
+| Groups ("Very similar") | 801 groups, 2,089 photos, 1,288 extra shots (28% of the library); the largest group has 18 shots in 53 s |
+| Feature print stability | changing the preview size shifts the distance by up to 0.04 (p99) and up to 0.11 (max); the "Near copies" threshold of 0.03 sits at the edge of this noise |
+| Rescan | analyses only new and edited photos; removes deleted ones from the database |
 
-### Видалення
+### Deletion
 
-Перевірено вручну на пристрої: **Delete** переносить фото в Recently Deleted і закриває журнал; **Don't Allow** нічого не змінює, група лишається; наступний скан бачить 4 679 фото. Синхронізацію з iCloud перевірено 04.12.2026 (розділ 16).
+Checked by hand on the device: **Delete** moves photos to Recently Deleted and closes the journal; **Don't Allow** changes nothing, and the group stays; the next scan sees 4,679 photos. iCloud sync was verified on 04.12.2026 (section 16).
 
-### Найкращий кадр і AI
+### Best shot and AI
 
-Тест «Choose the better photo»: 40 пар (поточний вибір Pixora проти іншого кадру тієї ж групи), 4 проходи в різному порядку, зі збільшенням до 2 048 px. AI отримував 1 024 px, без геоданих, `store: false`, кожну пару двічі в різному порядку.
+The "Choose the better photo" test: 40 pairs (Pixora's current pick against another shot from the same group), 4 passes in different orders, with zoom up to 2,048 px. AI received 1,024 px, without location data, `store: false`, each pair twice in different orders.
 
-| Відповіді власниці | Пар |
+| The owner's answers | Pairs |
 |---|---|
-| щоразу «однаково добрі» | 17 |
-| щоразу той самий кадр | 12 |
-| той самий кадр у 3 з 4 проходів, раз «однаково» | 3 |
-| змішано | 8 |
+| "equally good" every time | 17 |
+| the same shot every time | 12 |
+| the same shot in 3 of 4 passes, "equal" once | 3 |
+| mixed | 8 |
 
-| На 12–15 парах з явною перевагою | Збіг |
+| On the 12–15 pairs with a clear preference | Match |
 |---|---|
-| Pixora без AI (сигнали Vision) | 33–47% |
+| Pixora without AI (Vision signals) | 33–47% |
 | gpt-5.6-luna | 63–71% |
 | gpt-5.6-terra | 67–75% |
 
-На 17 «однакових» парах Terra жодного разу не була впевнена (обидва порядки й висока впевненість), Luna — у 3. Тест на всі пари коштував менше $0,50. Вибірка мала: одна пара змінює відсоток приблизно на 7 пунктів.
+On the 17 "equal" pairs, Terra was never confident (both orders and high confidence), Luna was in 3. The test of all pairs cost less than $0.50. The sample is small: one pair changes the percentage by about 7 points.
 
-Попередній тест на 80 парах з калібрування (512 px, вибір «на смак»): без AI 57%, Luna 61%, Terra 66%.
+An earlier test on 80 calibration pairs (512 px, choice "by taste"): without AI 57%, Luna 61%, Terra 66%.
 
-### Висновки для фази 1
+### Conclusions for phase 1
 
-1. **У половині груп користувачці байдуже, який кадр лишити.** Головна дія — швидко «лишити один, решту видалити», а не точно вгадати найкращий.
-2. **Сигнали Vision не розрізняють схожі хороші кадри.** Далі підкручувати формулу немає сенсу: ціль 65% на пристрої знято.
-3. **AI кращий, але до 80% не дотягує.** Найцінніше в ньому — відрізнити «байдуже» від «є різниця». Це основа для «Довіритись AI» у v1.1.
-4. **Рішення власниці (03.12.2026): бета без AI.** Головна дія — «лишити один, решту видалити», а де різниця важлива — порівняння зі збільшенням. AI-режим лишається у v1.1, як у роадмапі; у беті він прихований.
+1. **In half of the groups the owner does not care which shot stays.** The main action is to quickly "keep one, delete the rest", not to guess the best one precisely.
+2. **Vision signals do not tell similar good shots apart.** Tuning the formula further makes no sense: the 65% on-device target is dropped.
+3. **AI is better, but does not reach 80%.** Its most valuable ability is telling "doesn't matter" from "there is a difference". This is the basis for "Trust AI" in v1.1.
+4. **The owner's decision (03.12.2026): a beta without AI.** The main action is "keep one, delete the rest", and where the difference matters, comparison with zoom. AI mode stays in v1.1, as in the roadmap; in the beta it is hidden.
 
-Інструменти: `scripts/analyze-calibration.py` (пороги), `scripts/ai-pair-test.py` (AI проти відповідей власниці).
+Tools: `scripts/analyze-calibration.py` (thresholds), `scripts/ai-pair-test.py` (AI against the owner's answers).
 
 ---
 
-## 16. Фаза 1: що зроблено (03–04.12.2026)
+## 16. Phase 1: what's done (03–04.12.2026)
 
-Гілка `phase-1-beta`. Кожну функцію встановлено й перевірено на iPhone 13 Pro власниці, якщо не сказано інше. Автотести: 118 unit, 16 UI, разом з аудитом доступності Apple.
+Branch `phase-1-beta`. Every feature was installed and checked on the owner's iPhone 13 Pro unless stated otherwise. Automated tests: 118 unit, 16 UI, including Apple's accessibility audit.
 
-### Головна дія і кошик
+### The main action and the bin
 
-| Функція | Як працює |
+| Feature | How it works |
 |---|---|
-| «Keep this one» | лишає пропоноване фото, решта стає в чергу; з Головної в один дотик |
-| Черга «Ready to clear» | рішення нічого не видаляє одразу; «Delete» видаляє зайве з багатьох груп з одним запитом iOS (до 500 фото за раз); перед видаленням пишеться журнал |
-| «Keep all suggestions» | вирішує всі групи одразу, з підтвердженням |
-| «Clear all», «Previous» | видалити всю групу; повернутися до попередньої групи зі старим вибором |
-| Списки «To review / Decided / Done» | вирішені й завершені групи з галочкою; «Change» і «Review again» відкривають їх знову |
-| Swipe-режим | картка з усіма фото групи; вліво — лишити пропоноване, вправо — лишити всі; Skip і Undo |
-| Підсумок після видалення | скільки фото й груп, скільки ГБ, нагадування про Recently Deleted, загальний підсумок |
+| "Keep this one" | keeps the suggested photo, the rest go to the queue; one tap from Home |
+| "Ready to clear" queue | a decision deletes nothing at once; "Delete" removes the extras from many groups with one iOS prompt (up to 500 photos at a time); a journal is written before deletion |
+| "Keep all suggestions" | decides every group at once, with confirmation |
+| "Clear all", "Previous" | delete the whole group; go back to the previous group with its earlier choice |
+| "To review / Decided / Done" lists | decided and finished groups with a check mark; "Change" and "Review again" open them again |
+| Swipe mode | a card with every photo of the group; left keeps the suggested one, right keeps all; Skip and Undo |
+| Summary after deletion | how many photos and groups, how many GB, a reminder about Recently Deleted, an overall total |
 
-### Розділи прибирання (04.12.2026)
+### Clean-up sections (04.12.2026)
 
-На Головній під чергою — блок «Clean up» з трьома розділами. Кожен відкриває сітку: дотик вибирає фото, довге натискання показує його більшим. «Clear» ставить вибране в ту саму чергу «Ready to clear», що й групи, тож видалення йде тим самим захищеним шляхом: журнал, перевірка Favorites і змін, один запит iOS. «Keep» ховає вибране з розділу; «Show the N kept again» повертає. Скриншоти й відео більше не потрапляють у групи схожих.
+On Home, below the queue, a "Clean up" block with three sections. Each opens a grid: a tap selects a photo, touch and hold shows it larger. "Clear" puts the selection in the same "Ready to clear" queue as groups, so deletion takes the same protected path: journal, checks for Favorites and changes, one iOS prompt. "Keep" hides the selection from the section; "Show the N kept again" brings it back. Screenshots and videos no longer go into similar-photo groups.
 
-| Розділ | Що показує | Стартовий вибір |
+| Section | What it shows | Starting selection |
 |---|---|---|
-| Screenshots | позначені iOS як скриншоти; найстаріші спочатку | нічого |
-| Large videos | усі відео; найбільші спочатку, з тривалістю й розміром | нічого |
-| Blurry and dark photos | лише фото без схожих (у групі такі фото прибираються в групі); мають збігтися два сигнали: оцінка якості Apple ≤ −0,3 і фото розмите (різкість < 3,5) або майже чорне (експозиція < 0,1). Чеки й документи (isUtility) не беруться | усе вибрано |
+| Screenshots | photos iOS marks as screenshots; oldest first | none |
+| Large videos | all videos; largest first, with length and size | none |
+| Blurry and dark photos | only photos with no similar photo (in a group, such photos are cleared in the group); two signals must agree: Apple's quality score ≤ −0.3, and the photo is blurred (sharpness < 3.5) or almost black (exposure < 0.1). Receipts and documents (isUtility) are not included | all selected |
 
-Пороги неякісних фото підібрано на розмитих і затемнених копіях демо-фото та на 95 фото власниці: жодне справжнє фото під правило не потрапило. На великій бібліотеці пороги ще треба перевірити.
+The low-quality thresholds were chosen on blurred and darkened copies of the demo photos and on 95 of the owner's photos: none of the real photos matched the rule. The thresholds still need checking on a large library.
 
-Скриншоти й відео скануються без Vision (лише розмір і тривалість), тому сканування бібліотеки з ними не сповільнюється. Розділ «Документи» відкладено (рішення власниці 04.12.2026). Текст зі скриншотів у нотатки — у v1.1: Notes не має API для запису, лише через меню «Поділитися».
+Screenshots and videos are scanned without Vision (size and length only), so they do not slow down the library scan. A "Documents" section is postponed (the owner's decision, 04.12.2026). Text from screenshots to Notes is in v1.1: Notes has no API for writing, only through the Share menu.
 
-**Повний доступ:** при обмеженому доступі на Головній є «Allow access to all photos» — відкриває налаштування Pixora, бо iOS питає дозвіл лише раз. Під час сканування — підказка, що велика бібліотека сканується довго, краще на зарядці, і сканування продовжується з місця зупинки.
+**Full access:** with limited access, Home shows "Allow access to all photos", which opens Pixora's page in Settings, because iOS asks for permission only once. During a scan there is a hint that a large library takes a while, preferably on charge, and that the scan continues where it stopped.
 
-**Пауза сканування і застарілі дані (04.12.2026):** «Pause» одразу розкладає вже прочитані фото по групах і розділах; на Головній з'являється «Continue scan · N left», яка дочитує решту (прогрес у базі, тож застосунок можна закрити між паузою і продовженням); фото з iCloud завантажуються по 2 одночасно (раніше 4), бо телефон грівся. Якщо сканування перервалося до групування, групи перебудовуються при запуску. При запуску й поверненні в застосунок Pixora питає Photos, які фото ще існують, і прибирає видалені з груп, розділів і бази. Перевірено власницею на телефоні.
+**Pausing the scan and stale data (04.12.2026):** "Pause" immediately sorts the photos read so far into groups and sections; Home then shows "Continue scan · N left", which reads the rest (progress is in the database, so the app can be closed between pausing and continuing); iCloud photos download 2 at a time (4 before), because the phone got warm. If a scan stopped before grouping, groups are rebuilt at launch. At launch and on returning to the app, Pixora asks Photos which photos still exist and removes deleted ones from groups, sections and the database. Checked by the owner on the phone.
 
-### Безпека
+### Safety
 
-- **Захисні правила:** Favorites і відредаговані фото лишаються завжди. Pixora перечитує Favorites при кожному запуску й ще раз перевіряє кожне фото перед видаленням. На бібліотеці власниці: 52 Favorites і 24 відредаговані в 50 групах, жодне не стояло на видалення.
-- Видалення через «Delete» і відмову «Don't Allow» перевірено у фазі 0. **Синхронізацію з iCloud перевірено 04.12.2026:** фото, видалені в Pixora, зникають з бібліотеки на інших пристроях і з'являються там у Recently Deleted приблизно через 5 хвилин. Це звичайна затримка синхронізації iCloud, а не Pixora: на самому iPhone фото потрапляють у Recently Deleted одразу.
+- **Protection rules:** Favorites and edited photos always stay. Pixora re-reads Favorites at every launch and checks every photo again before deletion. On the owner's library: 52 Favorites and 24 edited photos in 50 groups, none of them was queued for deletion.
+- Deletion through "Delete" and the "Don't Allow" refusal were checked in phase 0. **iCloud sync verified on 04.12.2026:** photos deleted in Pixora disappear from the library on other devices and appear there in Recently Deleted after about 5 minutes. This is the normal iCloud sync delay, not Pixora: on the iPhone itself photos go to Recently Deleted at once.
 
-### Перегляд і інтерфейс
+### Review and interface
 
-- **Збільшення в групі:** повний екран, 2 048 px, pinch до 8×, подвійний дотик 3×; зум і позиція не скидаються при перемиканні фото.
-- **Лічильник ГБ:** розмір бібліотеки, скільки звільнить пропозиція, розмір кожної групи й черги. Рахується за оригіналами (з Optimize iPhone Storage частина місця в iCloud).
-- **Онбординг:** три сторінки при першому запуску; остання запускає сканування.
-- **AI прихований** перемикачем `Features.ai = false`; код лишився для v1.1.
-- **Інструменти розробки** (калібрування, технічні цифри сканування) приховані; сім дотиків до версії внизу Settings показують їх знову.
-- **Доступність:** аудит Apple знайшов 47 проблем (контраст, малі кнопки, фото без опису, шрифти без Dynamic Type, обрізаний текст); виправлено всі, крім хибних спрацювань на системних елементах, перевірених вручну. VoiceOver озвучує стан кожного фото («Kept» / «Will be cleared»). Справжнім VoiceOver на телефоні не перевірено.
+- **Zoom in a group:** full screen, 2,048 px, pinch up to 8×, double tap 3×; zoom and position are kept when switching photos.
+- **GB counter:** library size, how much the suggestion frees, the size of each group and of the queue. Counted by originals (with Optimize iPhone Storage, part of the space is in iCloud).
+- **Onboarding:** three pages at first launch; the last one starts the scan.
+- **AI is hidden** by the `Features.ai = false` switch; the code stays for v1.1.
+- **Developer tools** (calibration, technical scan figures) are hidden; seven taps on the version at the bottom of Settings show them again.
+- **Accessibility:** Apple's audit found 47 issues (contrast, small buttons, photos without descriptions, fonts without Dynamic Type, clipped text); all are fixed except false positives on system elements, checked by hand. VoiceOver reads the state of each photo ("Kept" / "Will be cleared"). Not checked with real VoiceOver on the phone.
 
-### Перенесено у v1.1
+### Moved to v1.1
 
-Пояснення вибору («sharper», «eyes open»), текст зі скриншотів у нотатки, переклад українською.
+Explaining the pick ("sharper", "eyes open"), text from screenshots to Notes, a Ukrainian translation of the app.
 
-### До TestFlight
+### Before TestFlight
 
-1. Apple Developer Program ($99 на рік) — оформлює власниця.
-2. Privacy Policy — сторінка для App Store Connect.
-3. Метрики бети («≥ 50% завершують першу групу») — опитування тестерів у TestFlight.
+1. Apple Developer Program ($99 a year): the owner signs up.
+2. Privacy Policy: a page for App Store Connect.
+3. Beta metrics ("≥ 50% finish their first group"): a survey of testers in TestFlight.
