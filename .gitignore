@@ -12,6 +12,7 @@ test-results/
 .pixora-local/
 ios/build/
 ios/build-device/
+ios/build-preview/
 ios/**/xcuserdata/
 ios/**/*.xcuserstate
 

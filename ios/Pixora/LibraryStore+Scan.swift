@@ -77,8 +77,31 @@ extension LibraryStore {
     /// behind the scan. Rebuilds them from what was read, at the person's level.
     func regroupIfBehind() {
         guard !scanned.isEmpty, groupedCount != scanned.count else { return }
-        let level = UserDefaults.standard.string(forKey: "similarityLevel").flatMap(SimilarityLevel.init) ?? .standard
-        regroup(level: level)
+        regroup(level: savedLevel)
+    }
+
+    /// The similarity level chosen in Settings.
+    var savedLevel: SimilarityLevel {
+        UserDefaults.standard.string(forKey: "similarityLevel").flatMap(SimilarityLevel.init) ?? .standard
+    }
+
+    /// A check for new photos may run only after a real scan, with nothing else in progress, and
+    /// never while a deletion needs verifying, because its journal describes the groups as they were.
+    var canCheckNewPhotos: Bool {
+        !scanned.isEmpty && pending.isEmpty && !deleting && !scanning && groups.first?.isDemo != true
+    }
+
+    /// Reads photos added since the last scan without asking for anything, and returns the IDs of
+    /// photos read for the first time. Nil when the check could not run. Groups already decided
+    /// stay as they are; new groups wait on Home.
+    func checkNewPhotos() async -> Set<String>? {
+        guard canCheckNewPhotos else { return nil }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return nil }
+        let before = Set(scanned.map(\.id))
+        scan(automatic: false, backend: "", level: savedLevel, quiet: true)
+        await scanTask?.value
+        return Set(scanned.map(\.id)).subtracting(before)
     }
 
     /// Stores what Photos said about each photo on the scanned photos and on every group, then
@@ -130,26 +153,32 @@ extension LibraryStore {
         }
     }
     /// `added` is how many photos the person just added to Pixora's limited access, so the scan
-    /// can say what came of them.
-    func scan(automatic: Bool, backend: String, level: SimilarityLevel = .standard, added: Int? = nil) {
+    /// can say what came of them. A `quiet` scan runs while Pixora is in the background: it reads
+    /// only photos stored on the iPhone, shows no alerts and leaves an open group open.
+    func scan(
+        automatic: Bool, backend: String, level: SimilarityLevel = .standard, added: Int? = nil, quiet: Bool = false
+    ) {
         guard !deleting, !scanning else { return }
         let waitingBefore = pendingGroups.count
         pause()
         scanning = true
-        message = nil
+        if !quiet { message = nil }
         failureCount = 0
         let scanID = UUID()
         generation = scanID
         pausing = false
+        scanProgress = nil
         scanTask = Task {
             defer {
                 scanning = false
                 pausing = false
                 activity = nil
+                scanProgress = nil
             }
             do {
                 let status = try await PhotoLibrary.authorize()
                 limited = status == .limited
+                photosAccessDenied = false
                 let options = PHFetchOptions()
                 options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
                 // Every frame of a burst is a candidate; by default Photos returns only the pick.
@@ -185,10 +214,16 @@ extension LibraryStore {
                 var analysed = 0
                 var fetchSeconds = 0.0
                 var analysisSeconds = 0.0
+                // Photos read in this scan, not counting those waiting for the iCloud pass.
+                var finished = 0
+                if !quiet {
+                    scanProgress = ScanProgress.library(
+                        photos: assets.count, toRead: todo.count, finished: 0, downloading: false)
+                }
                 do {
                     // Photos stored on the iPhone come first. Photos only in iCloud wait for a second
                     // pass, so a slow download never holds up the rest of the library.
-                    for network in [false, true] where !pausing {
+                    for network in quiet ? [false] : [false, true] where !pausing {
                         let indices = network ? inCloud : todo
                         guard !indices.isEmpty else { continue }
                         // Downloads heat the iPhone, so fewer run at once.
@@ -206,6 +241,7 @@ extension LibraryStore {
                             while let outcome = try await group.next() {
                                 try Task.checkCancellation()
                                 done += 1
+                                finished += 1
                                 fetchSeconds += outcome.fetch
                                 analysisSeconds += outcome.analysis
                                 switch outcome.result {
@@ -214,6 +250,7 @@ extension LibraryStore {
                                     analysed += 1
                                 case .failure(let error) where error is PhotoLibrary.NotDownloaded:
                                     inCloud.append(outcome.index)
+                                    finished -= 1
                                 case .failure where pausing:
                                     break
                                 case .failure(let error) where error is CancellationError:
@@ -229,6 +266,8 @@ extension LibraryStore {
                                     network
                                     ? "Downloading from iCloud · \(done) of \(indices.count)"
                                     : "Finding similar photos · \(done) of \(indices.count)"
+                                scanProgress = ScanProgress.library(
+                                    photos: assets.count, toRead: todo.count, finished: finished, downloading: network)
                                 if pausing {
                                     // Photos still in flight are dropped; the next scan reads them.
                                     group.cancelAll()
@@ -293,32 +332,38 @@ extension LibraryStore {
                 guard generation == scanID else { return }
                 groups = merged
                 pending = []
-                currentID = nil
+                if !quiet || !merged.contains(where: { $0.id == currentID && $0.needsReview }) { currentID = nil }
                 scanned = shots
                 groupedCount = shots.count
                 save()
+                if !quiet { UsageStats.scanFinished() }
                 let referenced = Set(merged.flatMap(\.shots).map(\.id))
                 await Task.detached(priority: .utility) { [previews] in
                     previews.removeOrphans(keeping: referenced)
                 }.value
                 // Home offers Continue with this count; the next scan reads only these.
-                unscanned = pausing ? max(0, todo.count - analysed - skipped) : 0
+                // A quiet scan leaves photos only in iCloud for the next scan the person starts.
+                unscanned = pausing ? max(0, todo.count - analysed - skipped) : quiet ? inCloud.count : 0
                 save()
-                if pausing {
-                    // Pausing was the person's choice, so it needs no alert.
+                if pausing || quiet {
+                    // Pausing was the person's choice, and a quiet scan runs while nobody is looking.
                 } else if skipped > 0 {
                     message =
                         "\(skipped) photos could not be downloaded and were skipped. Their originals were not changed."
                 } else if groups.isEmpty {
                     message = "No similar photos were found. The photos Pixora checked are shown on Home."
                 }
-                if let added {
+                if let added, !quiet {
                     let note = Self.addedMessage(added: added, newGroups: pendingGroups.count - waitingBefore)
                     message = message.map { note + "\n\n" + $0 } ?? note
                 }
                 measureSizes()
                 if automatic && !pendingGroups.isEmpty { analyze(backend: backend, keepingMessage: true) }
-            } catch is CancellationError {} catch { message = error.localizedDescription }
+            } catch is CancellationError {} catch {
+                let status = await Task.detached { PHPhotoLibrary.authorizationStatus(for: .readWrite) }.value
+                updateAccess(status)
+                if !photosAccessDenied && !quiet { message = error.localizedDescription }
+            }
         }
     }
     func cancelScan() { scanTask?.cancel() }
@@ -358,9 +403,25 @@ extension LibraryStore {
     }
     /// After the person changes access in Settings, Home shows the right option at once.
     func refreshAccess() {
-        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        if status == .authorized || status == .limited { limited = status == .limited }
+        updateAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
         // Photos deleted in the Photos app while Pixora was in the background disappear here too.
         measureSizes()
+    }
+
+    private func updateAccess(_ status: PHAuthorizationStatus) {
+        #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--ui-test-photo-access-denied") {
+                limited = false
+                photosAccessDenied = true
+                return
+            }
+            if arguments.contains("--demo") || arguments.contains("--ui-test-seed") {
+                // Synthetic cases never depend on the simulator's persistent Photos permission.
+                return
+            }
+        #endif
+        limited = status == .limited
+        photosAccessDenied = status == .denied || status == .restricted
     }
 }

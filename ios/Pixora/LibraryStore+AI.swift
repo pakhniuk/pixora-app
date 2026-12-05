@@ -32,7 +32,7 @@ extension LibraryStore {
             for id in pendingGroups.filter({ !$0.isDemo && $0.shots.count > 1 && $0.ai == nil }).map(\.id) {
                 if Task.isCancelled || generation != run || analysisRun != taskID { return }
                 guard let group = groups.first(where: { $0.id == id && !$0.reviewed }) else { continue }
-                activity = "AI is comparing \(group.title)"
+                activity = "AI is comparing \(group.name)"
                 do {
                     let result = try await AIClient(baseURL: url, session: session).compare(group.shots) {
                         [previews] shot in

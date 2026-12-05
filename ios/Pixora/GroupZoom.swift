@@ -7,6 +7,9 @@ struct GroupZoomView: View {
     @EnvironmentObject private var store: LibraryStore
     @Environment(\.dismiss) private var dismiss
     let groupID: String
+    /// Compare's marks, so a photo kept here is kept there too, before the group is saved.
+    let isKept: (Shot) -> Bool
+    let toggle: (Shot) -> Void
     @State private var index: Int
     @State private var images: [String: UIImage] = [:]
     @State private var scale: CGFloat = 1
@@ -15,7 +18,9 @@ struct GroupZoomView: View {
     @State private var baseOffset: CGSize = .zero
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(groupID: String, startAt index: Int) {
+    init(groupID: String, startAt index: Int, isKept: @escaping (Shot) -> Bool, toggle: @escaping (Shot) -> Void) {
+        self.isKept = isKept
+        self.toggle = toggle
         self.groupID = groupID
         _index = State(initialValue: index)
     }
@@ -28,15 +33,31 @@ struct GroupZoomView: View {
                 let shot = group.shots[min(index, group.shots.count - 1)]
                 content(group, shot)
             } else {
-                Color.black.ignoresSafeArea().onAppear { dismiss() }
+                Color.studioDark.ignoresSafeArea().onAppear { dismiss() }
             }
         }
     }
 
     private func content(_ group: PhotoGroup, _ shot: Shot) -> some View {
         VStack(spacing: 0) {
+            AdaptiveStack(spacing: 8) {
+                Button(scale > 1 ? "Fit" : "Zoom in") {
+                    withAnimation { toggleZoom() }
+                }
+                .buttonStyle(StudioPillButton(onDark: true))
+                .accessibilityIdentifier("studio-zoom-toggle")
+                Text("\(index + 1) of \(group.shots.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.studioMuted)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("studio-zoom-position")
+                Button("Done") { dismiss() }
+                    .buttonStyle(StudioPillButton(onDark: true))
+                    .accessibilityIdentifier("zoom-done")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
             ZStack {
-                Color.black
+                Color.studioDark
                 if let image = images[shot.id] {
                     Image(uiImage: image).resizable().scaledToFit().scaleEffect(scale).offset(offset)
                         .accessibilityLabel("\(shot.label), photo \(index + 1) of \(group.shots.count)")
@@ -59,40 +80,14 @@ struct GroupZoomView: View {
             .gesture(gestures(group))
             .onTapGesture(count: 2) {
                 withAnimation(.easeInOut(duration: 0.2)) {
-                    if scale > 1 {
-                        resetZoom()
-                    } else {
-                        scale = 3
-                        baseScale = 3
-                    }
+                    toggleZoom()
                 }
             }
             controls(group, shot)
         }
-        .background(Color.black.ignoresSafeArea())
-        .navigationTitle("\(index + 1) of \(group.shots.count)").navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                // The app's ink colour reads as greyed out on black, so the bar's buttons are white.
-                Button {
-                    dismiss()
-                } label: {
-                    Text("Done").fontWeight(.semibold).foregroundStyle(.white)
-                }.accessibilityIdentifier("zoom-done")
-            }
-            if scale > 1 {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        withAnimation { resetZoom() }
-                    } label: {
-                        Text("Fit").foregroundStyle(.white)
-                    }
-                }
-            }
-        }
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .tint(.white)
+        .foregroundStyle(Color.paper)
+        .background(Color.studioDark.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: shot.id) { await load(around: index, in: group) }
     }
 
@@ -112,42 +107,37 @@ struct GroupZoomView: View {
                                             position == index ? Color.white : .clear, lineWidth: 2)
                                     )
                                     .overlay(alignment: .bottomTrailing) {
-                                        if group.kept.contains(item.id) {
-                                            Image(systemName: "checkmark.circle.fill").font(.caption)
-                                                .foregroundStyle(Color.ink).background(.white, in: Circle()).padding(3)
+                                        if isKept(item) {
+                                            Image(systemName: "checkmark").studioBadge(onDark: true)
                                         }
                                     }
-                                    .opacity(group.kept.contains(item.id) ? 1 : 0.55)
+                                    .opacity(isKept(item) ? 1 : 0.55)
                             }
                             .id(position)
                             .accessibilityLabel(
-                                "Photo \(position + 1)\(group.kept.contains(item.id) ? ", kept" : ", to clear")")
+                                "Photo \(position + 1)\(isKept(item) ? ", kept" : ", to clear")")
                         }
                     }.padding(.horizontal, 16).padding(.vertical, 2)
                 }
                 .onChange(of: index) { _, value in withAnimation { reader.scrollTo(value, anchor: .center) } }
             }
             Button {
-                store.toggle(shot, in: group.id)
+                toggle(shot)
             } label: {
                 Group {
                     if let protection = shot.protection {
                         Label("\(protection) · always kept", systemImage: shot.protectionIcon)
                     } else {
                         Label(
-                            group.kept.contains(shot.id) ? "Kept" : "Keep this photo",
-                            systemImage: group.kept.contains(shot.id) ? "checkmark.circle.fill" : "circle")
+                            isKept(shot) ? "Kept" : "Keep this photo",
+                            systemImage: isKept(shot) ? "checkmark.circle.fill" : "circle")
                     }
                 }
-                .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundStyle(group.kept.contains(shot.id) ? Color.ink : .white)
-                .background(
-                    group.kept.contains(shot.id) ? Color.sage : Color.white.opacity(0.15),
-                    in: RoundedRectangle(cornerRadius: 14))
             }
+            .buttonStyle(PrimaryButton(onDark: true))
             .disabled(shot.protected || group.reviewed || store.deleting)
             .padding(.horizontal, 16)
-            .accessibilityValue(group.kept.contains(shot.id) ? "Kept" : "Will be cleared")
+            .accessibilityValue(isKept(shot) ? "Kept" : "Will be cleared")
             .accessibilityIdentifier("zoom-keep")
             if !textSize.isAccessibilitySize {
                 Text("Pinch or double-tap to zoom. The zoom stays when you switch photos.")
@@ -156,12 +146,12 @@ struct GroupZoomView: View {
             }
         }
         .padding(.vertical, 12)
-        .background(Color.black)
+        .background(Color.studioDark)
     }
 
     private func arrow(_ name: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: name).font(.title3.weight(.semibold)).foregroundStyle(.white)
+            Image(systemName: name).font(.title3).foregroundStyle(.white)
                 .frame(width: 44, height: 44).background(.black.opacity(0.35), in: Circle())
         }.accessibilityLabel(label)
     }
@@ -203,6 +193,15 @@ struct GroupZoomView: View {
         baseScale = 1
         offset = .zero
         baseOffset = .zero
+    }
+
+    private func toggleZoom() {
+        if scale > 1 {
+            resetZoom()
+        } else {
+            scale = 3
+            baseScale = 3
+        }
     }
 
     /// Loads the shown photo first, then its neighbours, so switching is instant.

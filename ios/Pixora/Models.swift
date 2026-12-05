@@ -119,6 +119,24 @@ struct PhotoGroup: Codable, Identifiable, Sendable {
         cleanup == nil && !reviewed && queuedAt == nil && shots.count > 1 && !clearable.isEmpty
     }
 }
+
+extension PhotoGroup {
+    /// The order groups are reviewed in: the ones with the most photos to clear first, so a few
+    /// decisions free the most. Ties go to the larger size, then keep the scan's order (newest
+    /// first), so the list does not shuffle between launches.
+    static func reviewOrder(_ groups: [PhotoGroup]) -> [PhotoGroup] {
+        groups.enumerated().sorted { a, b in
+            let left = a.element.clearable.count
+            let right = b.element.clearable.count
+            if left != right { return left > right }
+            let leftBytes = a.element.clearable.bytes
+            let rightBytes = b.element.clearable.bytes
+            if leftBytes != rightBytes { return leftBytes > rightBytes }
+            return a.offset < b.offset
+        }
+        .map(\.element)
+    }
+}
 enum PhotoGrouping {
     /// Clusters and merges a finished scan away from the main actor.
     static func build(from shots: [Shot], previous: [PhotoGroup], level: SimilarityLevel = .standard) async
@@ -178,7 +196,7 @@ enum PhotoGrouping {
                     reviewed: true, manuallyEdited: prior.manuallyEdited, ai: keepsBest ? prior.ai : nil)
             }
             return PhotoGroup(
-                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: pick.id,
+                id: id, title: "\(PhotoGroup.numberedTitle)\(index + 1)", shots: shots, bestID: pick.id,
                 kept: Set(shots.filter(\.protected).map(\.id)).union([pick.id]),
                 localConfidence: pick.confidence, localReasons: pick.reasons)
         }
@@ -323,4 +341,39 @@ enum Features {
     /// AI best-shot comparison. Off for the phase 1 beta: picks come from this iPhone only, and
     /// no photo leaves it. The code stays for v1.1.
     static let ai = false
+}
+
+extension PhotoGroup {
+    /// The name people see: when the moment was taken, the way Photos shows dates ("Today, 14:32",
+    /// "Sat, 30 Nov", "12 Mar 2024"). A number said nothing about which moment it was. Demo and
+    /// clean-up names, and groups whose photos have no date, keep their stored title.
+    var name: String {
+        guard title.hasPrefix(Self.numberedTitle), let first = shots.compactMap(\.created).min() else {
+            return title
+        }
+        return Self.dateName(first)
+    }
+
+    /// Titles are still stored as "Similar photos N", so older saves read the same way.
+    static let numberedTitle = "Similar photos "
+
+    /// English month and day names, as in the rest of the app, with the region's clock and order.
+    static func dateName(
+        _ date: Date, now: Date = .now, calendar: Calendar = .current,
+        locale: Locale = Locale(languageCode: .english, languageRegion: Locale.current.region)
+    ) -> String {
+        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let time = date.formatted(style.hour().minute())
+        if calendar.isDate(date, inSameDayAs: now) { return "Today, \(time)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+            calendar.isDate(date, inSameDayAs: yesterday)
+        {
+            return "Yesterday, \(time)"
+        }
+        style = style.day().month(.abbreviated)
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(style.weekday(.abbreviated))
+        }
+        return date.formatted(style.year())
+    }
 }

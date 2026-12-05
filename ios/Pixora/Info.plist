@@ -13,6 +13,10 @@
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
 <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
 <key>NSPhotoLibraryUsageDescription</key><string>Pixora groups the photos you allow, helps you pick favorites, and removes extras only after you confirm. You can allow selected photos only.</string>
+<key>UIBackgroundModes</key><array><string>processing</string></array>
+<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER).new-photos</string></array>
+<key>TelemetryDeckAppID</key><string>$(TELEMETRYDECK_APP_ID)</string>
+<key>TelemetryDeckNamespace</key><string>$(TELEMETRYDECK_NAMESPACE)</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect to your own Pixora AI server on your local network.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>

@@ -7,7 +7,7 @@ An iPhone app that finds similar photos, suggests the best one in each group and
 ## How it works
 
 1. Pixora scans the library on the phone (Vision feature prints and quality signals) and groups similar shots. A large iCloud library can be paused and continued.
-2. Each group gets a suggested best shot. "Keep this one" keeps it and queues the rest; the comparison screen and swipe mode are there when the choice matters.
+2. Each group gets a suggested best shot. "Keep suggested" keeps it and sends the rest to Ready to clear; photos that are clearly not needed can be set aside straight from the list, and Compare is there when the choice matters.
 3. Nothing is deleted while you decide. Queued photos wait in "Ready to clear" on Home, and one tap on Delete removes them through a single iOS confirmation. They go to Recently Deleted.
 4. Favorites and edited photos are always kept, and every photo is checked again right before deletion.
 
