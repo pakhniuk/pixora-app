@@ -52,7 +52,8 @@ extension LibraryStore {
         guard !deleting else { return 0 }
         let start = Date()
         var count = 0
-        for index in groups.indices where groups[index].needsReview {
+        for id in pendingGroups.map(\.id) {
+            guard let index = groups.firstIndex(where: { $0.id == id }) else { continue }
             groups[index].kept = groups[index].protectedIDs.union([groups[index].bestID])
             groups[index].queuedAt = start.addingTimeInterval(Double(count) / 1000)
             count += 1
@@ -88,7 +89,11 @@ extension LibraryStore {
     private func moveOn(from index: Int) {
         history.removeAll { $0 == groups[index].id }
         history.append(groups[index].id)
-        let remaining = Array(groups.dropFirst(index + 1)) + Array(groups.prefix(index))
+        // The next group in the order Home shows them, wrapping round to the start.
+        let id = groups[index].id
+        let order = PhotoGroup.reviewOrder(groups.filter { $0.needsReview || $0.id == id })
+        let position = order.firstIndex { $0.id == id } ?? 0
+        let remaining = Array(order.dropFirst(position + 1)) + Array(order.prefix(position))
         currentID = remaining.first(where: \.needsReview)?.id
     }
 

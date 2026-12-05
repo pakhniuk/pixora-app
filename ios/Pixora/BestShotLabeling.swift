@@ -139,29 +139,34 @@ struct BestShotView: View {
         NavigationStack {
             Group {
                 if store.pairs.isEmpty {
-                    ContentUnavailableView(
-                        "No groups to compare", systemImage: "photo.on.rectangle",
-                        description: Text("Scan Photos first. Pairs come from your groups of similar photos."))
+                    StudioState(
+                        symbol: "photo.on.rectangle", title: "No groups to compare",
+                        detail: "Scan Photos first. Pairs come from your groups of similar photos."
+                    ).padding(.horizontal, 20)
                 } else if resting {
-                    VStack(spacing: 16) {
-                        ContentUnavailableView(
-                            "Pass \(store.pass - 1) done", systemImage: "checkmark.circle",
-                            description: Text(
-                                "The next pass shows the same pairs in a new order, some swapped top to bottom. Answer each one fresh, without trying to remember."
-                            ))
+                    ScrollView {
+                        StudioState(
+                            symbol: "checkmark", title: "Pass \(store.pass - 1) done",
+                            detail: "The next pass shows the same pairs in a new order, some swapped top to bottom."
+                        ).padding(.horizontal, 20)
                         Button("Start pass \(store.pass)") { resting = false }.buttonStyle(PrimaryButton())
                             .padding(.horizontal)
                     }
                 } else if let current = store.current, let top = shots[current.topID],
                     let bottom = shots[current.bottomID]
                 {
-                    question(top: top, bottom: bottom)
+                    ScrollView { question(top: top, bottom: bottom) }
                 } else {
-                    ContentUnavailableView(
-                        "A photo in this test is gone", systemImage: "exclamationmark.triangle",
-                        description: Text("Start over to pick new pairs."))
+                    StudioState(
+                        symbol: "exclamationmark.triangle", title: "A photo in this test is gone",
+                        detail: "Start over to pick new pairs."
+                    ).padding(.horizontal, 20)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.paper.ignoresSafeArea())
+            .toolbarBackground(Color.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .navigationTitle(
                 store.pairs.isEmpty
                     ? "Best photo" : "Pass \(store.pass) · \(store.position + 1) of \(store.pairs.count)"
@@ -202,15 +207,17 @@ struct BestShotView: View {
 
     @ViewBuilder private func question(top: Shot, bottom: Shot) -> some View {
         VStack(spacing: 12) {
+            StudioHeading("Choose the better photo", size: 28)
             Text("Which photo would you keep? Look at sharpness, eyes and expression. Tap a photo to zoom.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             photo(top, label: "Top") { zoom = ZoomRequest(top: top, bottom: bottom, showTop: true) }
             photo(bottom, label: "Bottom") { zoom = ZoomRequest(top: top, bottom: bottom, showTop: false) }
-            HStack {
+            AdaptiveStack(spacing: 8) {
                 Button("Top") { choose(.top) }.buttonStyle(PrimaryButton())
                 Button("Bottom") { choose(.bottom) }.buttonStyle(PrimaryButton())
             }
-            Button("Can't decide, they are equally good") { choose(.equal) }.font(.subheadline).frame(minHeight: 44)
+            Button("Can't decide, they are equally good") { choose(.equal) }
+                .buttonStyle(StudioPillButton())
         }
         .padding()
         .id(top.id + bottom.id)
@@ -258,7 +265,7 @@ struct CompareZoomView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color.black.ignoresSafeArea()
+                Color.studioDark.ignoresSafeArea()
                 if let image = images[shown.id] {
                     Image(uiImage: image).resizable().scaledToFit()
                         .scaleEffect(scale).offset(offset)
@@ -308,9 +315,10 @@ struct CompareZoomView: View {
                     Button("Keep \(showTop ? "Top" : "Bottom")") {
                         onChoose(showTop ? .top : .bottom)
                         dismiss()
-                    }.font(.headline)
+                    }.buttonStyle(PrimaryButton(onDark: true))
                 }
             }
+            .toolbarBackground(Color.studioDark, for: .navigationBar, .bottomBar)
             .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
             .toolbarColorScheme(.dark, for: .navigationBar, .bottomBar)
         }

@@ -69,6 +69,7 @@ extension LibraryStore {
         if !real.isEmpty {
             cleared.photos += deleted
             cleared.bytes += freed
+            UsageStats.deleted(deleted)
         }
         lastDeletion = DeletionSummary(photos: deleted, groups: batch.count, bytes: freed, demo: real.isEmpty)
         do { try await persist() } catch {

@@ -9,10 +9,13 @@ import SwiftUI
     @Published var currentID: String?
     @Published var message: String?
     @Published var activity: String?
+    /// Photos read and photos to read in the scan in progress; nil when no scan runs.
+    @Published var scanProgress: ScanProgress?
     @Published var scanning = false
     @Published var analyzing = false
     @Published var deleting = false
     @Published var limited = false
+    @Published var photosAccessDenied = false
     @Published var failureCount = 0
     /// Deletions sent to Photos and not yet confirmed. Empty when nothing needs verifying.
     @Published var pending: [PendingDeletion] = []
@@ -64,13 +67,16 @@ import SwiftUI
     }
     /// Space the decided groups free once their extras are deleted.
     var queuedBytes: Int64 { queuedGroups.map(\.extras.bytes).reduce(0, +) }
-    var pendingGroups: [PhotoGroup] { groups.filter(\.needsReview) }
+    /// Groups waiting for review, the largest first (`PhotoGroup.reviewOrder`).
+    var pendingGroups: [PhotoGroup] { PhotoGroup.reviewOrder(groups.filter(\.needsReview)) }
     /// Groups the person has decided, whose extras wait to be deleted together.
     var queuedGroups: [PhotoGroup] { groups.filter(\.queued).sorted { $0.queuedAt! < $1.queuedAt! } }
     /// Photos Apple allows in one deletion request from Pixora, so the confirmation stays readable.
     static let maxBatch = 500
     /// True when demo photos would replace groups from the owner's own library.
     var hasRealProgress: Bool { groups.contains { !$0.isDemo } }
+    /// The bundled sample photos are on screen instead of the person's own library.
+    var showingDemo: Bool { groups.first?.isDemo == true }
     var current: PhotoGroup? { groups.first { $0.id == currentID && $0.needsReview } }
     init(directory: URL? = nil, session: URLSession = .shared) {
         self.directory =
@@ -109,6 +115,7 @@ import SwiftUI
         if ProcessInfo.processInfo.arguments.contains("--demo") { demo() }
         #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--ui-test-seed") { seedForUITests() }
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-scanning") { showScanForUITests() }
         #endif
         // Checks Photos first, so photos deleted meanwhile are dropped before any regrouping.
         measureSizes()
@@ -136,6 +143,24 @@ import SwiftUI
         }
     }
     #if DEBUG
+        /// The scan screen held in place, so UI tests and the accessibility audit can see it without
+        /// reading Photos. Nothing scans.
+        private func showScanForUITests() {
+            scanProgress = ScanProgress(done: 1_240, total: 7_057)
+            activity = "Finding similar photos · 1240 of 7057"
+            scanning = true
+            // With this flag the count keeps rising at a scan's pace, to watch the counter move.
+            guard ProcessInfo.processInfo.arguments.contains("--ui-test-scanning-live") else { return }
+            Task { @MainActor [weak self] in
+                while let self, self.scanning, var progress = self.scanProgress, progress.done < progress.total {
+                    try? await Task.sleep(for: .milliseconds(40))
+                    progress.done += Int.random(in: 1...4)
+                    progress.done = min(progress.done, progress.total)
+                    self.scanProgress = progress
+                }
+            }
+        }
+
         /// In-memory groups with no PhotoKit identifiers, so UI tests can never touch a real photo.
         private func seedForUITests() {
             let signature = PhotoSignature(hash: 0, colors: [], aspect: 1, sharpness: 0)
@@ -181,18 +206,25 @@ import SwiftUI
         failureCount = 0
         // The demo replaces the real groups, so a paused scan is started afresh afterwards.
         unscanned = 0
-        groups = [("By the lake", "lake"), ("Evening walk", "forest"), ("Mountain weekend", "mountain")].enumerated()
-            .map { index, pair in
-                let signature = try! PhotoSignature.make(
-                    UIImage(contentsOfFile: Bundle.main.path(forResource: pair.1, ofType: "jpg")!)!)
-                let shots = (1...3).map { number in
-                    Shot(
-                        id: "demo-\(index)-\(number)", assetIdentifier: nil, label: "Photo \(number)", created: nil,
-                        modified: nil, signature: signature, demoImage: pair.1)
-                }
-                return PhotoGroup(
-                    id: "demo-\(index)", title: pair.0, shots: shots, bestID: shots[1].id, kept: [shots[1].id])
+        let samples = [
+            ("Studio cat", (1...4).map { "studio-cat-\($0)" }),
+            ("Evening walk", Array(repeating: "forest", count: 3)),
+            ("Mountain weekend", Array(repeating: "mountain", count: 3)),
+        ]
+        groups = samples.enumerated().compactMap { index, sample in
+            let (title, names) = sample
+            guard let path = Bundle.main.path(forResource: names[1], ofType: "jpg"),
+                let cover = UIImage(contentsOfFile: path),
+                let signature = try? PhotoSignature.make(cover)
+            else { return nil }
+            let shots = names.enumerated().map { offset, name in
+                Shot(
+                    id: "demo-\(index)-\(offset + 1)", assetIdentifier: nil, label: "Photo \(offset + 1)",
+                    created: nil, modified: nil, signature: signature, demoImage: name)
             }
+            return PhotoGroup(
+                id: "demo-\(index)", title: title, shots: shots, bestID: shots[1].id, kept: [shots[1].id])
+        }
         message = nil
         save()
     }

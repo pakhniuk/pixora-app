@@ -173,18 +173,18 @@ struct CalibrationView: View {
         NavigationStack {
             Group {
                 if pairs.isEmpty {
-                    ContentUnavailableView(
-                        "No pairs to label", systemImage: "photo.on.rectangle",
-                        description: Text(
-                            "Scan Photos first. Pairs come from photos taken within 15 minutes of each other."))
+                    StudioState(
+                        symbol: "photo.on.rectangle", title: "No pairs to label",
+                        detail: "Scan Photos first. Pairs come from photos taken within 15 minutes of each other."
+                    ).padding(.horizontal, 20)
                 } else if let pair = current {
-                    question(for: pair)
+                    ScrollView { question(for: pair) }
                 } else {
-                    VStack(spacing: 16) {
-                        ContentUnavailableView(
-                            "All \(pairs.count) pairs labelled", systemImage: "checkmark.circle",
-                            description: Text(
-                                "Thank you. Connect your iPhone to the Mac so the labels can be analysed."))
+                    ScrollView {
+                        StudioState(
+                            symbol: "checkmark", title: "All \(pairs.count) pairs labelled",
+                            detail: "Thank you. Connect your iPhone to the Mac so the labels can be analysed."
+                        )
                         Button("Start a new round") {
                             store.startNewRound()
                             reload()
@@ -195,6 +195,10 @@ struct CalibrationView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.paper.ignoresSafeArea())
+            .toolbarBackground(Color.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .navigationTitle(pairs.isEmpty ? "Calibration" : "\(min(answered + 1, pairs.count)) of \(pairs.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -228,26 +232,26 @@ struct CalibrationView: View {
             photo(pair.first, label: "Top", highlighted: false)
             photo(pair.second, label: "Bottom", highlighted: false)
             if let likeness {
-                Text("Which one would you keep?").font(.headline)
-                HStack {
+                StudioHeading("Which one would you keep?", size: 25)
+                Text(likeness.title).font(.caption).foregroundStyle(Color.muted)
+                AdaptiveStack(spacing: 8) {
                     Button("Top") { finish(pair, likeness, .first) }.buttonStyle(PrimaryButton())
                     Button("Bottom") { finish(pair, likeness, .second) }.buttonStyle(PrimaryButton())
                 }
-                Button("Both are equally good") { finish(pair, likeness, .equal) }.font(.subheadline)
+                Button("Both are equally good") { finish(pair, likeness, .equal) }
+                    .buttonStyle(StudioPillButton())
             } else {
-                Text("How alike are these two?").font(.headline)
-                // All five answers fit without scrolling, so none is easier to reach than another.
+                StudioHeading("How alike are these two?", size: 25)
                 VStack(spacing: 6) {
                     ForEach(PairLabel.Likeness.allCases, id: \.self) { option in
                         Button {
                             if option == .different { finish(pair, option, nil) } else { likeness = option }
                         } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(option.title).font(.subheadline.weight(.semibold))
-                                Text(option.hint).font(.caption2).foregroundStyle(Color.muted).lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                Spacer(minLength: 0)
-                            }.padding(.horizontal, 12).frame(minHeight: 44)
+                                Text(option.hint).font(.caption).foregroundStyle(Color.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }.padding(10).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .background(Color.soft, in: RoundedRectangle(cornerRadius: 12))
                         }.buttonStyle(.plain).accessibilityIdentifier("likeness-\(option.rawValue)")
                     }
@@ -259,8 +263,7 @@ struct CalibrationView: View {
     }
 
     private func photo(_ shot: Shot, label: String, highlighted: Bool) -> some View {
-        PreviewImage(shot: shot).frame(maxWidth: .infinity).frame(maxHeight: likeness == nil ? 210 : 260)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+        StudioCover(height: likeness == nil ? 116 : 145, radius: 12) { PreviewImage(shot: shot) }
             .accessibilityLabel("\(label) photo")
     }
 
