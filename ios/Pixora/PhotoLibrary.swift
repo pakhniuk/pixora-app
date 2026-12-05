@@ -67,8 +67,10 @@ final class CancellableRequest<Value: Sendable>: @unchecked Sendable {
         timer = nil
         lock.unlock()
         pendingTimer?.cancel()
-        waiting?.resume(with: outcome)
+        // Stop the work before the caller resumes, so a timed-out or cancelled download is
+        // already cancelled when the scan moves on to the next photo.
         if case .failure = outcome { cancel?() }
+        waiting?.resume(with: outcome)
     }
 }
 

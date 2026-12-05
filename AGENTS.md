@@ -84,5 +84,4 @@ These are product promises. Do not weaken them, and add a test when touching the
 - `PhotosUI` must be linked explicitly (`OTHER_LDFLAGS` in the generator), or "Manage selected photos" crashes.
 - Home lists groups lazily under the clean-up sections; UI tests scroll to a group with `scrollTo(_:in:)`.
 - UI tests start with `--demo` (bundled photos) or `--ui-test-seed` (in-memory groups without Photos IDs). The seed writes to the simulator's saved library, so later launches can see its state.
-- `CancellableRequestTests` can time out under load; rerun before investigating.
 - To find non-English text, scan for Cyrillic with Python (U+0400–U+04FF); `grep` with a character class gives byte-level false positives.
