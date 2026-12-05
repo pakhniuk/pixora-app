@@ -14,3 +14,6 @@ ios/build/
 ios/build-device/
 ios/**/xcuserdata/
 ios/**/*.xcuserstate
+
+# Personal agent notes (device IDs, signing team)
+CLAUDE.local.md

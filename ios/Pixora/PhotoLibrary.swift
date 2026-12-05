@@ -67,8 +67,10 @@ final class CancellableRequest<Value: Sendable>: @unchecked Sendable {
         timer = nil
         lock.unlock()
         pendingTimer?.cancel()
-        waiting?.resume(with: outcome)
+        // Stop the work before the caller resumes, so a timed-out or cancelled download is
+        // already cancelled when the scan moves on to the next photo.
         if case .failure = outcome { cancel?() }
+        waiting?.resume(with: outcome)
     }
 }
 
@@ -120,16 +122,25 @@ struct PhotoLibrary {
             return { manager.cancelImageRequest(requestID) }
         }
     }
-    static func delete(group: PhotoGroup, removed: [Shot]) async throws {
+    /// Deletes the extras of several groups in one Photos change, so the person confirms once.
+    static func delete(_ batch: [(group: PhotoGroup, removed: [Shot])]) async throws {
         // Revalidate every kept and removed original immediately before Apple's
         // atomic change transaction. Missing/edited photos never silently pass.
-        guard !group.kept.isEmpty, !removed.isEmpty else { throw AppFailure.message("Keep at least one photo.") }
-        let identifiers = group.shots.compactMap(\.assetIdentifier)
-        guard identifiers.count == group.shots.count else { throw AppFailure.message("These are demo photos.") }
+        guard !batch.isEmpty else { return }
+        for (group, removed) in batch {
+            // A whole group may be cleared on purpose, but never by an empty or mismatched list.
+            guard !removed.isEmpty, Set(removed.map(\.id)) == Set(group.extras.map(\.id)) else {
+                throw AppFailure.message("Nothing to delete in one of the groups. Scan Photos again.")
+            }
+            guard group.shots.allSatisfy({ $0.assetIdentifier != nil }) else {
+                throw AppFailure.message("These are demo photos.")
+            }
+        }
+        let identifiers = batch.flatMap { $0.group.shots.compactMap(\.assetIdentifier) }
         let found = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
         var assets: [String: PHAsset] = [:]
         found.enumerateObjects { asset, _, _ in assets[asset.localIdentifier] = asset }
-        for shot in group.shots {
+        for shot in batch.flatMap(\.group.shots) {
             guard let identifier = shot.assetIdentifier, let asset = assets[identifier],
                 asset.modificationDate == shot.modified
             else {
@@ -137,7 +148,13 @@ struct PhotoLibrary {
                     "A photo changed or is no longer accessible. Scan Photos again before deleting anything.")
             }
         }
+        let removed = batch.flatMap(\.removed)
         let extras = removed.compactMap { $0.assetIdentifier.flatMap { assets[$0] } }
+        // Favorites and edited photos are always kept, even if one became so after Pixora read it.
+        if extras.contains(where: { $0.isFavorite || PhotoSizes.isEdited(PHAssetResource.assetResources(for: $0)) }) {
+            throw AppFailure.message(
+                "One of these photos is now a Favorite or edited, so Pixora keeps it. Scan Photos again, then delete.")
+        }
         guard extras.count == removed.count, extras.allSatisfy({ $0.canPerform(.delete) }) else {
             throw AppFailure.message("Some photos cannot be deleted. They may belong to a synced or shared library.")
         }

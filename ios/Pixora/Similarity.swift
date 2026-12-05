@@ -85,8 +85,9 @@ enum SimilarityEngine {
         var current: [Shot] = []
         for shot in sorted {
             if let last = current.last,
-                current.count >= maxSessionSize || !sameBurst(last, shot)
-                    && (gap(last, shot) > limits.maxGap || meters(last, shot).map { $0 > limits.maxMeters } == true)
+                current.count >= maxSessionSize
+                    || !sameBurst(last, shot)
+                        && (gap(last, shot) > limits.maxGap || meters(last, shot).map { $0 > limits.maxMeters } == true)
             {
                 sessions.append(current)
                 current = []

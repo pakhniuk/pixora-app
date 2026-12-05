@@ -175,20 +175,23 @@ struct CalibrationView: View {
                 if pairs.isEmpty {
                     ContentUnavailableView(
                         "No pairs to label", systemImage: "photo.on.rectangle",
-                        description: Text("Scan Photos first. Pairs come from photos taken within 15 minutes of each other."))
+                        description: Text(
+                            "Scan Photos first. Pairs come from photos taken within 15 minutes of each other."))
                 } else if let pair = current {
                     question(for: pair)
                 } else {
                     VStack(spacing: 16) {
                         ContentUnavailableView(
                             "All \(pairs.count) pairs labelled", systemImage: "checkmark.circle",
-                            description: Text("Thank you. Connect your iPhone to the Mac so the labels can be analysed."))
+                            description: Text(
+                                "Thank you. Connect your iPhone to the Mac so the labels can be analysed."))
                         Button("Start a new round") {
                             store.startNewRound()
                             reload()
                         }.buttonStyle(PrimaryButton()).padding(.horizontal)
                         Text("Your answers so far are kept. A new round asks only about pairs you have not seen.")
-                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
+                            .font(.caption).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(
+                                .horizontal)
                     }
                 }
             }
@@ -241,7 +244,7 @@ struct CalibrationView: View {
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text(option.title).font(.subheadline.weight(.semibold))
-                                Text(option.hint).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                Text(option.hint).font(.caption2).foregroundStyle(Color.muted).lineLimit(1)
                                     .minimumScaleFactor(0.8)
                                 Spacer(minLength: 0)
                             }.padding(.horizontal, 12).frame(minHeight: 44)

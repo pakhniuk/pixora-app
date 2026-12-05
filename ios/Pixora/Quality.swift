@@ -189,7 +189,9 @@ enum PhotoAnalyzer {
         let eyesOpen: Double? =
             bigFaces.isEmpty
             ? nil : Double(bigFaces.filter { eyesAreOpen($0, in: size) }.count) / Double(bigFaces.count)
-        let weighted = captures.compactMap { face in face.captureQuality.map { (Double($0.score), area(face.boundingBox)) } }
+        let weighted = captures.compactMap { face in
+            face.captureQuality.map { (Double($0.score), area(face.boundingBox)) }
+        }
         let totalArea = weighted.map(\.1).reduce(0, +)
         let faceQuality = totalArea > 0 ? weighted.map { $0.0 * $0.1 }.reduce(0, +) / totalArea : nil
 

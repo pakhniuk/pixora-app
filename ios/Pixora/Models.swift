@@ -1,20 +1,12 @@
+import CryptoKit
 import Foundation
 import UIKit
-import CryptoKit
 
 struct PhotoSignature: Codable, Sendable {
     let hash: UInt64
     let colors: [Double]
     let aspect: Double
     let sharpness: Double
-    func matches(_ other: PhotoSignature) -> Bool {
-        guard abs(log(aspect / other.aspect)) < 0.12,
-            (hash ^ other.hash).nonzeroBitCount <= 9
-        else { return false }
-        var difference = 0.0
-        for index in colors.indices { difference += abs(colors[index] - other.colors[index]) }
-        return difference / Double(colors.count) < 22
-    }
     static func make(_ image: UIImage) throws -> Self {
         guard let cg = image.cgImage else { throw AppFailure.message("This photo could not be read.") }
         var pixels = [UInt8](repeating: 0, count: 128 * 128 * 4)
@@ -69,6 +61,24 @@ struct Shot: Codable, Identifiable, Sendable {
     let demoImage: String?
     /// Vision feature print, burst, place and quality signals. Nil for demo photos and old scans.
     var features: ShotFeatures? = nil
+    /// Size of the photo's files in Photos. Nil until measured, and for demo photos.
+    var bytes: Int64? = nil
+    /// Marked with a heart in Photos. Nil until read.
+    var favorite: Bool? = nil
+    /// Edited in Photos. Nil until read.
+    var edited: Bool? = nil
+    /// Favorites and edited photos are always kept: someone chose them, or put work into them.
+    var protected: Bool { favorite == true || edited == true }
+    /// Why the photo is always kept, for its label.
+    var protection: String? { favorite == true ? "Favorite" : edited == true ? "Edited" : nil }
+    var protectionIcon: String { favorite == true ? "heart.fill" : "pencil" }
+    /// Taken with the side and volume buttons. Nil until read.
+    var screenshot: Bool? = nil
+    /// Length of a video in seconds. Nil for photos.
+    var duration: TimeInterval? = nil
+    var isVideo: Bool { duration != nil }
+    /// Screenshots and videos have their own sections, so only other photos are grouped.
+    var groupable: Bool { !isVideo && screenshot != true }
 }
 struct AIReview: Codable, Sendable {
     let bestShotId: String
@@ -89,19 +99,56 @@ struct PhotoGroup: Codable, Identifiable, Sendable {
     /// Why the on-device pick won, and how sure it is. Nil for groups saved before this existed.
     var localConfidence: BestShot.Confidence? = nil
     var localReasons: [String]? = nil
+    /// When the person decided which photos to keep. The extras then wait with other decided
+    /// groups so they can be deleted together, with one Photos confirmation.
+    var queuedAt: Date? = nil
+    /// Set for photos picked in a clean-up section, such as screenshots. Such a group exists
+    /// only while it waits to be deleted: putting it back returns the photos to their section.
+    var cleanup: CleanupKind? = nil
     var isDemo: Bool { shots.first?.demoImage != nil }
-    /// A lone photo has nothing to compare, so it never joins the review queue.
-    var needsReview: Bool { !reviewed && shots.count > 1 }
+    var queued: Bool { queuedAt != nil && !reviewed }
+    /// The photos that are not kept.
+    var extras: [Shot] { shots.filter { !kept.contains($0.id) } }
+    /// Photos that are always kept.
+    var protectedIDs: Set<String> { Set(shots.filter(\.protected).map(\.id)) }
+    /// Photos that can be cleared.
+    var clearable: [Shot] { shots.filter { !$0.protected } }
+    /// A lone photo has nothing to compare, and a group of protected photos has nothing to
+    /// clear, so neither joins the review queue.
+    var needsReview: Bool {
+        cleanup == nil && !reviewed && queuedAt == nil && shots.count > 1 && !clearable.isEmpty
+    }
 }
 enum PhotoGrouping {
     /// Clusters and merges a finished scan away from the main actor.
     static func build(from shots: [Shot], previous: [PhotoGroup], level: SimilarityLevel = .standard) async
         -> [PhotoGroup]
     {
-        merge(clusters: clusters(from: shots, level: level), previous: previous)
+        let similar = merge(clusters: clusters(from: shots, level: level), previous: previous)
+        return similar + carryCleanup(previous, shots: shots, similar: similar)
     }
     static func clusters(from shots: [Shot], level: SimilarityLevel = .standard) -> [[Shot]] {
-        SimilarityEngine.clusters(from: shots, level: level)
+        SimilarityEngine.clusters(from: shots.filter(\.groupable), level: level)
+    }
+    /// Clean-up picks still waiting to be deleted survive a new scan, without photos that are
+    /// gone, changed, now protected or now in a similar group.
+    static func carryCleanup(_ previous: [PhotoGroup], shots: [Shot], similar: [PhotoGroup]) -> [PhotoGroup] {
+        let current = Dictionary(shots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let grouped = Set(similar.flatMap(\.shots).map(\.id))
+        return previous.compactMap { group in
+            guard group.cleanup != nil, group.queued else { return nil }
+            var copy = group
+            copy.shots = group.shots.compactMap { shot in
+                guard let now = current[shot.id], now.modified == shot.modified, !now.protected,
+                    !grouped.contains(shot.id)
+                else { return nil }
+                return now
+            }
+            guard let first = copy.shots.first else { return nil }
+            copy.bestID = first.id
+            copy.kept = []
+            return copy
+        }
     }
     /// Turns scan clusters into review groups. Photos with no similar match are left out.
     static func merge(clusters: [[Shot]], previous: [PhotoGroup]) -> [PhotoGroup] {
@@ -131,9 +178,57 @@ enum PhotoGrouping {
                     reviewed: true, manuallyEdited: prior.manuallyEdited, ai: keepsBest ? prior.ai : nil)
             }
             return PhotoGroup(
-                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: pick.id, kept: [pick.id],
+                id: id, title: "Similar photos \(index + 1)", shots: shots, bestID: pick.id,
+                kept: Set(shots.filter(\.protected).map(\.id)).union([pick.id]),
                 localConfidence: pick.confidence, localReasons: pick.reasons)
         }
+    }
+}
+/// Sections beside the similar groups, each cleared its own way.
+enum CleanupKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case screenshots, videos, lowQuality
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .screenshots: "Screenshots"
+        case .videos: "Large videos"
+        case .lowQuality: "Blurry and dark photos"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .screenshots: "iphone"
+        case .videos: "video"
+        case .lowQuality: "camera.metering.unknown"
+        }
+    }
+    /// Shown at the top of the section.
+    var explanation: String {
+        switch self {
+        case .screenshots:
+            "Oldest first. Clear the ones you no longer need, and keep the rest so they stop showing here."
+        case .videos: "Largest first. Videos often take more space than all your photos together."
+        case .lowQuality:
+            "Very blurry or dark photos that have no similar photo to replace them. All are selected: check them, and tap any you want to keep."
+        }
+    }
+    /// Low-quality photos are mostly accidental, so they start selected; the others start empty.
+    var selectsAll: Bool { self == .lowQuality }
+}
+
+/// Finds photos so blurry or dark that hardly anyone would keep them. Two signals must agree:
+/// Apple's aesthetics score is clearly negative, and the photo is blurred or almost black.
+/// Calibrated on blurred and darkened test photos; normal photos score above 0.
+enum LowQuality {
+    static let aesthetics = -0.3
+    static let sharpness = 3.5
+    static let exposure = 0.1
+
+    static func isPoor(_ shot: Shot) -> Bool {
+        guard shot.groupable, let quality = shot.features?.quality, !quality.isUtility,
+            let score = quality.aesthetics
+        else { return false }
+        return score <= aesthetics && (quality.sharpness < sharpness || quality.exposure < exposure)
     }
 }
 struct PendingDeletion: Codable, Sendable {
@@ -141,9 +236,70 @@ struct PendingDeletion: Codable, Sendable {
     let kept: Set<String>
     let removed: [String]
 }
+/// Photos Pixora has deleted from the library, added up over every deletion.
+struct ClearedTotals: Codable, Sendable, Equatable {
+    var photos = 0
+    var bytes: Int64 = 0
+}
+/// What one Delete did, shown right after it.
+struct DeletionSummary: Identifiable, Sendable, Equatable {
+    let id = UUID()
+    let photos: Int
+    let groups: Int
+    let bytes: Int64
+    let demo: Bool
+}
 struct SavedLibrary: Codable, Sendable {
     var groups: [PhotoGroup]
-    var pending: PendingDeletion?
+    /// Deletions sent to Photos and not yet confirmed, one per group.
+    var journal: [PendingDeletion]
+    var cleared = ClearedTotals()
+    /// Photos kept on purpose in a clean-up section, so they stop showing there.
+    var keptInCleanup: Set<String> = []
+    /// How many scanned photos the groups were last built from. Nil before this was saved.
+    var groupedCount: Int? = nil
+    /// Photos a paused scan has not read yet. Nil before this was saved.
+    var unscanned: Int? = nil
+
+    init(
+        groups: [PhotoGroup], pending: PendingDeletion? = nil, journal: [PendingDeletion] = [],
+        cleared: ClearedTotals = ClearedTotals(), keptInCleanup: Set<String> = [], groupedCount: Int? = nil,
+        unscanned: Int? = nil
+    ) {
+        self.groupedCount = groupedCount
+        self.unscanned = unscanned
+        self.groups = groups
+        self.journal = journal + (pending.map { [$0] } ?? [])
+        self.cleared = cleared
+        self.keptInCleanup = keptInCleanup
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case groups, journal, pending, cleared, keptInCleanup, groupedCount, unscanned
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        groups = try container.decode([PhotoGroup].self, forKey: .groups)
+        // Versions before batch deletion saved at most one entry, as `pending`.
+        journal =
+            try container.decodeIfPresent([PendingDeletion].self, forKey: .journal)
+            ?? (try container.decodeIfPresent(PendingDeletion.self, forKey: .pending)).map { [$0] } ?? []
+        cleared = try container.decodeIfPresent(ClearedTotals.self, forKey: .cleared) ?? ClearedTotals()
+        keptInCleanup = try container.decodeIfPresent(Set<String>.self, forKey: .keptInCleanup) ?? []
+        groupedCount = try container.decodeIfPresent(Int.self, forKey: .groupedCount)
+        unscanned = try container.decodeIfPresent(Int.self, forKey: .unscanned)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(groups, forKey: .groups)
+        try container.encode(journal, forKey: .journal)
+        try container.encode(cleared, forKey: .cleared)
+        try container.encode(keptInCleanup, forKey: .keptInCleanup)
+        try container.encodeIfPresent(groupedCount, forKey: .groupedCount)
+        try container.encodeIfPresent(unscanned, forKey: .unscanned)
+    }
 }
 /// Every photo from the last scan, including ones with no match, so a new similarity
 /// level can regroup without reading Photos again. Saved apart from the review state,
@@ -160,4 +316,11 @@ enum AppFailure: LocalizedError {
 }
 func stableID(_ value: String) -> String {
     SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+}
+
+/// Switches for features that are built but not part of the current release.
+enum Features {
+    /// AI best-shot comparison. Off for the phase 1 beta: picks come from this iPhone only, and
+    /// no photo leaves it. The code stays for v1.1.
+    static let ai = false
 }

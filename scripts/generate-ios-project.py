@@ -45,7 +45,10 @@ base = {'SDKROOT': 'iphoneos', 'IPHONEOS_DEPLOYMENT_TARGET': '18.0', 'SWIFT_VERS
 grdb_package = obj('GRDBPackage', {'isa': 'XCRemoteSwiftPackageReference', 'repositoryURL': 'https://github.com/groue/GRDB.swift', 'requirement': {'kind': 'upToNextMajorVersion', 'minimumVersion': '7.12.1'}})
 grdb_product = obj('GRDBProduct', {'isa': 'XCSwiftPackageProductDependency', 'package': grdb_package, 'productName': 'GRDB'})
 grdb_build = obj('GRDBBuild', {'isa': 'PBXBuildFile', 'productRef': grdb_product})
-app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor')
+app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor',
+    # PhotosUI only adds methods to PHPhotoLibrary, which Swift does not link on its own; without this
+    # the limited-library picker crashes with an unrecognized selector.
+    OTHER_LDFLAGS=['$(inherited)', '-framework', 'PhotosUI'])
 app = obj('AppTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('App', app_settings), 'buildPhases': [phase('AppSources', 'PBXSourcesBuildPhase', [build('Source'+p.name, r) for p, r in zip(swift, sources)]), phase('Frameworks', 'PBXFrameworksBuildPhase', [grdb_build]), phase('Resources', 'PBXResourcesBuildPhase', [build('Resource'+r, r) for r in [assets]+demo])], 'buildRules': [], 'dependencies': [], 'packageProductDependencies': [grdb_product], 'name': 'Pixora', 'productName': 'Pixora', 'productReference': app_product, 'productType': 'com.apple.product-type.application'})
 project_id = ident('Project')
 proxy = obj('Proxy', {'isa': 'PBXContainerItemProxy', 'containerPortal': project_id, 'proxyType': 1, 'remoteGlobalIDString': app, 'remoteInfo': 'Pixora'})

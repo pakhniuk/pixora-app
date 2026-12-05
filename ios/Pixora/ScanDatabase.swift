@@ -61,8 +61,10 @@ final class ScanDatabase: Sendable {
         guard !shots.isEmpty else { return }
         let encoder = JSONEncoder()
         let rows = try shots.map { shot in
-            (shot.id, shot.modified?.timeIntervalSinceReferenceDate, try encoder.encode(shot.withoutPrint),
-             shot.features?.printData)
+            (
+                shot.id, shot.modified?.timeIntervalSinceReferenceDate, try encoder.encode(shot.withoutPrint),
+                shot.features?.printData
+            )
         }
         try queue.write { db in
             for (id, modified, body, print) in rows {
@@ -80,6 +82,14 @@ final class ScanDatabase: Sendable {
             for id in stored where !kept.contains(id) {
                 try db.execute(sql: "DELETE FROM shot WHERE id = ?", arguments: [id])
             }
+        }
+    }
+
+    /// Removes deleted photos.
+    func remove(ids: Set<String>) throws {
+        guard !ids.isEmpty else { return }
+        try queue.write { db in
+            for id in ids { try db.execute(sql: "DELETE FROM shot WHERE id = ?", arguments: [id]) }
         }
     }
 

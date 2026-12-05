@@ -11,6 +11,7 @@
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
 <key>NSPhotoLibraryUsageDescription</key><string>Pixora groups the photos you allow, helps you pick favorites, and removes extras only after you confirm. You can allow selected photos only.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect to your own Pixora AI server on your local network.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

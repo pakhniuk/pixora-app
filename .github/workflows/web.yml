@@ -1,8 +1,10 @@
-name: CI
+name: Web prototype
 
 on:
   push:
+    paths: ['web/**', '.github/workflows/web.yml']
   pull_request:
+    paths: ['web/**', '.github/workflows/web.yml']
 
 permissions:
   contents: read
@@ -10,14 +12,19 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: web/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm run lint
+      - run: npm run format:check
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       # @native tests use the real macOS picker, Trash or OpenAI API. They also skip themselves by default.
@@ -26,5 +33,5 @@ jobs:
         if: failure()
         with:
           name: playwright-results
-          path: test-results/
+          path: web/test-results/
           if-no-files-found: ignore

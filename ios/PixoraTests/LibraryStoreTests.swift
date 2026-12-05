@@ -165,11 +165,11 @@ import XCTest
     func testDemoCannotReplaceAPendingJournal() async throws {
         let store = try storeWithJournal()
         store.demo()
-        XCTAssertNotNil(store.pending)
+        XCTAssertFalse(store.pending.isEmpty)
         XCTAssertEqual(store.groups.map(\.id), ["real"])
         XCTAssertEqual(store.message?.contains("needs verification"), true)
         let reloaded = makeStore()
-        XCTAssertEqual(reloaded.pending?.removed, ["b"])
+        XCTAssertEqual(reloaded.pending.first?.removed, ["b"])
     }
 
     func testDemoReplacesProgressWhenNoJournalIsPending() {
@@ -193,7 +193,7 @@ import XCTest
         let store = try storeWithJournal()
         try writePreviews(["a", "b", "unrelated"])
         store.resolvePending(present: ["a"])
-        XCTAssertNil(store.pending)
+        XCTAssertTrue(store.pending.isEmpty)
         XCTAssertEqual(store.groups[0].shots.map(\.id), ["a"])
         XCTAssertTrue(store.groups[0].reviewed)
         let file = { (id: String) in self.directory.appendingPathComponent(id + ".jpg").path }
@@ -231,7 +231,7 @@ import XCTest
         writer.enqueue(SavedLibrary(groups: [], pending: nil)) {}
         try await writer.writeNow(SavedLibrary(groups: [], pending: journal))
         let data = try Data(contentsOf: directory.appendingPathComponent("library.json"))
-        XCTAssertEqual(try JSONDecoder().decode(SavedLibrary.self, from: data).pending?.groupID, "g")
+        XCTAssertEqual(try JSONDecoder().decode(SavedLibrary.self, from: data).journal.first?.groupID, "g")
     }
 
     func testAIClientLoadsImagesOffTheMainThread() async throws {

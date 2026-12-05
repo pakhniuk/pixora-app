@@ -48,6 +48,28 @@ final class ScanDatabaseTests: XCTestCase {
         XCTAssertEqual(try database.allShots().map(\.id), ["b"])
     }
 
+    func testRemovingDeletedPhotosByID() throws {
+        let database = try ScanDatabase.inMemory()
+        try database.save([shot("a", modified: 1), shot("b", modified: 1), shot("c", modified: 1)])
+        try database.remove(ids: ["a", "c", "unknown"])
+        try database.remove(ids: [])
+        XCTAssertEqual(try database.allShots().map(\.id), ["b"])
+    }
+
+    func testScreenshotsAndVideosKeepWhatTheyAre() throws {
+        let database = try ScanDatabase.inMemory()
+        var screen = shot("screen", modified: 1, print: nil)
+        screen.screenshot = true
+        var clip = shot("clip", modified: 1, print: nil)
+        clip.duration = 12.5
+        try database.save([screen, clip])
+        let stored = Dictionary(uniqueKeysWithValues: try database.allShots().map { ($0.id, $0) })
+        XCTAssertEqual(stored["screen"]?.screenshot, true)
+        XCTAssertEqual(stored["clip"]?.duration, 12.5)
+        XCTAssertEqual(stored["clip"]?.isVideo, true)
+        XCTAssertEqual(stored["clip"]?.groupable, false)
+    }
+
     @MainActor func testOldScanIndexIsImportedOnce() throws {
         let directory = try makeTemporaryDirectory()
         let legacy = directory.appendingPathComponent("scan-index.json")
@@ -63,7 +85,8 @@ final class ScanDatabaseTests: XCTestCase {
         let directory = try makeTemporaryDirectory()
         let store = LibraryStore(directory: directory)
         store.groups = [
-            PhotoGroup(id: "g", title: "g", shots: [shot("a", modified: 1), shot("b", modified: 1)], bestID: "a", kept: ["a"])
+            PhotoGroup(
+                id: "g", title: "g", shots: [shot("a", modified: 1), shot("b", modified: 1)], bestID: "a", kept: ["a"])
         ]
         try await store.persist()
         let saved = try JSONDecoder().decode(
@@ -100,6 +123,13 @@ final class ScanDatabaseTests: XCTestCase {
             photos: 100, analysed: 40, skipped: 1, seconds: 20, fetchSeconds: 30, analysisSeconds: 10, inCloud: 3)
         XCTAssertEqual(
             summary.text,
-            "Last scan: 100 photos, 40 analysed in 20s, 2.0 photos/s, reading 75%, analysis 25%, 3 from iCloud, 1 skipped")
+            "Last scan: 100 photos, 40 analysed in 20s, 2.0 photos/s, reading 75%, analysis 25%, 3 from iCloud, 1 skipped"
+        )
+        XCTAssertEqual(summary.shortText, "Last scan: 100 photos in 20 seconds. 1 could not be read.")
+    }
+
+    @MainActor func testAddingPhotosAlwaysSaysWhatCameOfThem() {
+        XCTAssertEqual(LibraryStore.addedMessage(added: 3, newGroups: 1), "Added 3 photos. 1 new group to review.")
+        XCTAssertTrue(LibraryStore.addedMessage(added: 1, newGroups: 0).hasPrefix("Added 1 photo. None of them"))
     }
 }

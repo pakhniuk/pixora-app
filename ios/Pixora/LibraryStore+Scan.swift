@@ -1,0 +1,366 @@
+import Photos
+import SwiftUI
+
+/// Scanning Photos, regrouping, and keeping the scan in step with the library.
+extension LibraryStore {
+    /// Reads which photos are favorites, and the size and edit state of photos not read yet,
+    /// away from the main actor. Favorites are read every time, since they change without a new
+    /// scan. Protected photos are then kept in every group not finished yet.
+    func measureSizes() {
+        guard !measuring, !scanning else { return }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        let shots = scanned + groups.flatMap(\.shots)
+        let all = Array(Set(shots.compactMap(\.assetIdentifier)))
+        guard status != .notDetermined, !all.isEmpty else { return regroupIfBehind() }
+        let files = Set(shots.filter { $0.assetIdentifier != nil && ($0.bytes == nil || $0.edited == nil) }.map(\.id))
+        measuring = true
+        let scanID = generation
+        Task {
+            defer { measuring = false }
+            let details = await Task.detached(priority: .utility) { PhotoSizes.read(all, files: files) }.value
+            let accessible = await Task.detached(priority: .utility) { PhotoSizes.accessibleCount() }.value
+            guard generation == scanID, !scanning else { return }
+            // Photos only answers for photos it can show, so a photo missing from the answer was
+            // deleted, or is no longer in the photos Pixora may see. Never inferred without access.
+            if status == .authorized || status == .limited {
+                removeMissing(Set(shots.filter { $0.assetIdentifier != nil }.map(\.id)).subtracting(details.keys))
+            }
+            if status == .authorized || status == .limited {
+                // Photos not read yet: a scan paused or closed early, or photos taken since.
+                unscanned = max(0, accessible - scanned.count)
+            }
+            if !details.isEmpty {
+                let changed = apply(details)
+                let rows = scanned.filter { changed.contains($0.id) }
+                if !rows.isEmpty, let database {
+                    await Task.detached(priority: .utility) { try? database.save(rows) }.value
+                }
+            }
+            regroupIfBehind()
+        }
+    }
+
+    /// Drops photos that are gone from Photos, for example deleted in the Photos app or by an
+    /// earlier version of Pixora, from the scan, every group and every section. A group left
+    /// with nothing to decide is finished or removed. Waits while a deletion needs verifying,
+    /// because its journal describes the groups as they were.
+    func removeMissing(_ ids: Set<String>) {
+        guard !ids.isEmpty, pending.isEmpty, !deleting, !scanning else { return }
+        forget(ids)
+        for id in ids { previews.remove(id: id) }
+        for index in groups.indices.reversed() where groups[index].shots.contains(where: { ids.contains($0.id) }) {
+            groups[index].shots.removeAll { ids.contains($0.id) }
+            let remaining = Set(groups[index].shots.map(\.id))
+            guard let first = groups[index].shots.first else {
+                groups.remove(at: index)
+                continue
+            }
+            groups[index].kept.formIntersection(remaining)
+            if !remaining.contains(groups[index].bestID) {
+                groups[index].bestID = first.id
+                groups[index].ai = nil
+            }
+            if groups[index].needsReview && groups[index].kept.isEmpty {
+                // The suggestion was deleted: suggest another rather than clearing the whole group.
+                groups[index].kept = groups[index].protectedIDs.union([groups[index].bestID])
+            }
+            if groups[index].cleanup == nil && groups[index].queued && groups[index].extras.isEmpty {
+                groups[index].queuedAt = nil
+                groups[index].reviewed = true
+            }
+        }
+        dropIdleCleanup()
+        save()
+    }
+
+    /// A scan stopped before grouping, for example when the app was closed, leaves the groups
+    /// behind the scan. Rebuilds them from what was read, at the person's level.
+    func regroupIfBehind() {
+        guard !scanned.isEmpty, groupedCount != scanned.count else { return }
+        let level = UserDefaults.standard.string(forKey: "similarityLevel").flatMap(SimilarityLevel.init) ?? .standard
+        regroup(level: level)
+    }
+
+    /// Stores what Photos said about each photo on the scanned photos and on every group, then
+    /// keeps protected photos. Returns the IDs of photos whose details changed.
+    @discardableResult func apply(_ details: [String: PhotoSizes.Details]) -> Set<String> {
+        var changed = Set<String>()
+        func updated(_ shot: Shot) -> Shot {
+            guard let detail = details[shot.id] else { return shot }
+            var copy = shot
+            copy.favorite = detail.favorite
+            if let bytes = detail.bytes { copy.bytes = bytes }
+            if let edited = detail.edited { copy.edited = edited }
+            if !shot.isVideo, let screenshot = detail.screenshot { copy.screenshot = screenshot }
+            if copy.favorite != shot.favorite || copy.bytes != shot.bytes || copy.edited != shot.edited
+                || copy.screenshot != shot.screenshot
+            {
+                changed.insert(shot.id)
+            }
+            return copy
+        }
+        scanned = scanned.map(updated)
+        for index in groups.indices { groups[index].shots = groups[index].shots.map(updated) }
+        applyProtection()
+        if !changed.isEmpty { save() }
+        return changed
+    }
+
+    /// Regroups the last scan at a new similarity level. Finished groups whose photos are
+    /// unchanged stay finished, and nothing is read from Photos.
+    func regroup(level: SimilarityLevel) {
+        guard !deleting, !scanning, pending.isEmpty, !scanned.isEmpty, groups.first?.isDemo != true else { return }
+        pause()
+        let shots = scanned
+        let previous = groups
+        let scanID = generation
+        activity = "Finding similar photos"
+        Task {
+            let merged = await Task.detached(priority: .userInitiated) {
+                await PhotoGrouping.build(from: shots, previous: previous, level: level)
+            }.value
+            if activity == "Finding similar photos" { activity = nil }
+            guard generation == scanID, !scanning, !deleting else { return }
+            // Clean-up picks made while grouping ran are kept.
+            let similar = merged.filter { $0.cleanup == nil }
+            groups = similar + PhotoGrouping.carryCleanup(groups, shots: shots, similar: similar)
+            groupedCount = shots.count
+            currentID = nil
+            save()
+        }
+    }
+    /// `added` is how many photos the person just added to Pixora's limited access, so the scan
+    /// can say what came of them.
+    func scan(automatic: Bool, backend: String, level: SimilarityLevel = .standard, added: Int? = nil) {
+        guard !deleting, !scanning else { return }
+        let waitingBefore = pendingGroups.count
+        pause()
+        scanning = true
+        message = nil
+        failureCount = 0
+        let scanID = UUID()
+        generation = scanID
+        pausing = false
+        scanTask = Task {
+            defer {
+                scanning = false
+                pausing = false
+                activity = nil
+            }
+            do {
+                let status = try await PhotoLibrary.authorize()
+                limited = status == .limited
+                let options = PHFetchOptions()
+                options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+                // Every frame of a burst is a candidate; by default Photos returns only the pick.
+                options.includeAllBurstAssets = true
+                let assets = PHAsset.fetchAssets(with: .image, options: options)
+                let videos = PHAsset.fetchAssets(with: .video, options: options)
+                guard assets.count + videos.count > 0 else {
+                    throw AppFailure.message(
+                        "No accessible photos yet. Choose photos in iPhone Settings, or try the demo.")
+                }
+                guard let database else {
+                    throw AppFailure.message("Pixora could not open its photo index. Restart the app and try again.")
+                }
+                let started = Date()
+                let known = try database.editDates()
+                var seen = Set<String>()
+                var todo: [Int] = []
+                var screenshots = Set<String>()
+                for index in 0..<assets.count {
+                    let asset = assets.object(at: index)
+                    let id = stableID(asset.localIdentifier)
+                    seen.insert(id)
+                    if asset.mediaSubtypes.contains(.photoScreenshot) { screenshots.insert(id) }
+                    // A photo analysed before and not edited since is reused as it is.
+                    if let stored = known[id], stored == asset.modificationDate?.timeIntervalSinceReferenceDate {
+                        continue
+                    }
+                    todo.append(index)
+                }
+                var batch: [Shot] = []
+                var inCloud: [Int] = []
+                var skipped = 0
+                var analysed = 0
+                var fetchSeconds = 0.0
+                var analysisSeconds = 0.0
+                do {
+                    // Photos stored on the iPhone come first. Photos only in iCloud wait for a second
+                    // pass, so a slow download never holds up the rest of the library.
+                    for network in [false, true] where !pausing {
+                        let indices = network ? inCloud : todo
+                        guard !indices.isEmpty else { continue }
+                        // Downloads heat the iPhone, so fewer run at once.
+                        let width = network ? ScanWorker.cloudWidth : ScanWorker.width
+                        try await withThrowingTaskGroup(of: ScanWorker.Outcome.self) { group in
+                            var next = 0
+                            var done = 0
+                            func start() {
+                                let index = indices[next]
+                                let asset = assets.object(at: index)
+                                group.addTask { await ScanWorker.analyse(asset, index: index, network: network) }
+                                next += 1
+                            }
+                            while next < min(width, indices.count) { start() }
+                            while let outcome = try await group.next() {
+                                try Task.checkCancellation()
+                                done += 1
+                                fetchSeconds += outcome.fetch
+                                analysisSeconds += outcome.analysis
+                                switch outcome.result {
+                                case .success(let shot):
+                                    batch.append(shot)
+                                    analysed += 1
+                                case .failure(let error) where error is PhotoLibrary.NotDownloaded:
+                                    inCloud.append(outcome.index)
+                                case .failure where pausing:
+                                    break
+                                case .failure(let error) where error is CancellationError:
+                                    throw CancellationError()
+                                case .failure:
+                                    skipped += 1
+                                }
+                                if batch.count >= Self.checkpointSize {
+                                    try database.save(batch)
+                                    batch.removeAll()
+                                }
+                                activity =
+                                    network
+                                    ? "Downloading from iCloud · \(done) of \(indices.count)"
+                                    : "Finding similar photos · \(done) of \(indices.count)"
+                                if pausing {
+                                    // Photos still in flight are dropped; the next scan reads them.
+                                    group.cancelAll()
+                                    activity = "Pausing · sorting the photos read so far"
+                                } else if next < indices.count {
+                                    start()
+                                }
+                            }
+                        }
+                    }
+                    // Videos need no preview or analysis: only their length and size.
+                    var newVideos: [Int] = []
+                    for index in 0..<videos.count {
+                        let asset = videos.object(at: index)
+                        let id = stableID(asset.localIdentifier)
+                        seen.insert(id)
+                        if let stored = known[id], stored == asset.modificationDate?.timeIntervalSinceReferenceDate {
+                            continue
+                        }
+                        newVideos.append(index)
+                    }
+                    for (done, index) in newVideos.enumerated() where !pausing {
+                        try Task.checkCancellation()
+                        batch.append(ScanWorker.quickShot(videos.object(at: index), label: "Video \(index + 1)"))
+                        if batch.count >= Self.checkpointSize {
+                            try database.save(batch)
+                            batch.removeAll()
+                            activity = "Reading videos · \(done + 1) of \(newVideos.count)"
+                            await Task.yield()
+                        }
+                    }
+                } catch is CancellationError {
+                    // Keep what was analysed, so the next scan continues from here.
+                    try? database.save(batch)
+                    throw CancellationError()
+                }
+                try database.save(batch)
+                try database.remove(except: seen)
+                var shots = try await Task.detached(priority: .userInitiated) { try database.allShots() }.value
+                try Task.checkCancellation()
+                // Photos analysed before screenshots had their own section learn which they are.
+                var marked: [Shot] = []
+                for index in shots.indices where !shots[index].isVideo {
+                    let screenshot = screenshots.contains(shots[index].id)
+                    guard shots[index].screenshot != screenshot else { continue }
+                    shots[index].screenshot = screenshot
+                    marked.append(shots[index])
+                }
+                try database.save(marked)
+                guard generation == scanID, !shots.isEmpty else {
+                    throw AppFailure.message("Photos could not be loaded. Your previous review is unchanged.")
+                }
+                lastScan = ScanSummary(
+                    photos: assets.count + videos.count, analysed: analysed, skipped: skipped,
+                    seconds: Date().timeIntervalSince(started),
+                    fetchSeconds: fetchSeconds, analysisSeconds: analysisSeconds, inCloud: inCloud.count)
+                let previous = groups
+                let merged = await Task.detached(priority: .userInitiated) {
+                    await PhotoGrouping.build(from: shots, previous: previous, level: level)
+                }.value
+                try Task.checkCancellation()
+                guard generation == scanID else { return }
+                groups = merged
+                pending = []
+                currentID = nil
+                scanned = shots
+                groupedCount = shots.count
+                save()
+                let referenced = Set(merged.flatMap(\.shots).map(\.id))
+                await Task.detached(priority: .utility) { [previews] in
+                    previews.removeOrphans(keeping: referenced)
+                }.value
+                // Home offers Continue with this count; the next scan reads only these.
+                unscanned = pausing ? max(0, todo.count - analysed - skipped) : 0
+                save()
+                if pausing {
+                    // Pausing was the person's choice, so it needs no alert.
+                } else if skipped > 0 {
+                    message =
+                        "\(skipped) photos could not be downloaded and were skipped. Their originals were not changed."
+                } else if groups.isEmpty {
+                    message = "No similar photos were found. The photos Pixora checked are shown on Home."
+                }
+                if let added {
+                    let note = Self.addedMessage(added: added, newGroups: pendingGroups.count - waitingBefore)
+                    message = message.map { note + "\n\n" + $0 } ?? note
+                }
+                measureSizes()
+                if automatic && !pendingGroups.isEmpty { analyze(backend: backend, keepingMessage: true) }
+            } catch is CancellationError {} catch { message = error.localizedDescription }
+        }
+    }
+    func cancelScan() { scanTask?.cancel() }
+    /// Pauses the scan: the photos read so far are sorted into groups and sections at once, and
+    /// Continue reads the rest. Progress lives in the scan database, so nothing waits in memory
+    /// and the app may close in between.
+    func pauseScan() {
+        guard scanning else { return }
+        pausing = true
+        activity = "Pausing · sorting the photos read so far"
+    }
+    /// Forgets every scanned photo and group, so the next scan analyses the library from scratch.
+    /// Photos themselves are not touched. Refused while a deletion still needs verifying,
+    /// because its journal is the only record of what happened.
+    func clearScan() {
+        guard !scanning, !deleting else { return }
+        guard pending.isEmpty else {
+            message = "A previous deletion needs verification. Scan Photos again before clearing."
+            return
+        }
+        pause()
+        generation = UUID()
+        do { try database?.removeAll() } catch {
+            message = "The scanned photos could not be cleared. Try again."
+            return
+        }
+        scanned = []
+        groupedCount = nil
+        unscanned = 0
+        groups = []
+        currentID = nil
+        lastScan = nil
+        failureCount = 0
+        save()
+        let previews = previews
+        Task.detached(priority: .utility) { previews.removeOrphans(keeping: []) }
+    }
+    /// After the person changes access in Settings, Home shows the right option at once.
+    func refreshAccess() {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .authorized || status == .limited { limited = status == .limited }
+        // Photos deleted in the Photos app while Pixora was in the background disappear here too.
+        measureSizes()
+    }
+}
