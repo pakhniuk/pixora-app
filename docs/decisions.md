@@ -2,6 +2,12 @@
 
 Product and architecture decisions, newest first. Each one says what was decided, why, and what it changes. Add a new entry instead of editing an old one; when a decision is reversed, say so in the new entry and link the old one.
 
+## 2026-12-05: A redesign phase before the public launch
+
+- **Decision:** add phase 1.5, a full redesign towards a calm, minimal and aesthetic look, between the closed beta and the public launch. The current design stays until then. When the phase starts, directions are prototyped directly in SwiftUI rather than in a design tool, and the owner picks one on the phone.
+- **Why:** features in this category are the same everywhere; the feeling of calm and trust is what can set Pixora apart. Doing it after the beta lets real feedback shape it, and before the launch avoids making App Store screenshots, onboarding and the paywall twice. SwiftUI prototypes are faster to try on a real phone and turn straight into code.
+- **Changes:** the beta is not delayed and ships with today's design. The redesign must not hide safety messages or weaken accessibility. A first set of three directions (Gallery, Paper, Night) was tried in SwiftUI on 05.12.2026 and set aside: the owner chose to keep the current design for now.
+
 ## 2026-12-04: Repository layout and docs split
 
 - **Decision:** the iOS app is the product and the root README describes it. The web prototype and AI server move to `web/`. The product document is split into the [plan](product-plan.md), [phase 0 results](phase-0-results.md), this log and the [CHANGELOG](../CHANGELOG.md). `LibraryStore` is split into one file per area (scan, review, clean-up, deletion, AI). Swift code is formatted with `swift format` (`.swift-format` at the root), and CI runs the iOS unit tests.
