@@ -1,9 +1,11 @@
 import Foundation
 import Photos
 
-/// How much space photos take, read from the files Photos keeps for each one: the photo,
-/// any edited version and a Live Photo's video. Sizes are of the originals, so with
-/// Optimize iPhone Storage some of that space is in iCloud rather than on the iPhone.
+/// How much space photos take, estimated from the files Photos keeps for each one: the photo,
+/// any edited version and a Live Photo's video. Photos has no public API for a file's size,
+/// so each file is estimated from its format, pixel size and length; every size on screen
+/// says "about". Sizes are of the originals, so with Optimize iPhone Storage some of that
+/// space is in iCloud rather than on the iPhone.
 enum PhotoSizes {
     struct Details: Sendable, Equatable {
         let favorite: Bool
@@ -28,7 +30,7 @@ enum PhotoSizes {
                 detail.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
                 if files.contains(id) {
                     let resources = PHAssetResource.assetResources(for: asset)
-                    detail.bytes = bytes(resources)
+                    detail.bytes = bytes(asset, resources)
                     detail.edited = isEdited(resources)
                 }
                 details[id] = detail
@@ -45,12 +47,45 @@ enum PhotoSizes {
             + PHAsset.fetchAssets(with: .video, options: options).count
     }
 
-    /// The size of all of a photo's or video's files.
-    static func bytes(_ resources: [PHAssetResource]) -> Int64? {
+    /// The estimated size of all of a photo's or video's files. Nothing is downloaded or read.
+    static func bytes(_ asset: PHAsset, _ resources: [PHAssetResource]) -> Int64? {
         let total = resources.reduce(Int64(0)) { total, resource in
-            total + ((resource.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0)
+            var pixels = resource.pixelWidth * resource.pixelHeight
+            // Photos leaves the size out for some files: a Live Photo's video is about 1440 by
+            // 1080, and any other file is as large as the photo or video itself.
+            if pixels == 0 {
+                let paired = [.pairedVideo, .fullSizePairedVideo, .adjustmentBasePairedVideo].contains(resource.type)
+                pixels = paired ? 1440 * 1080 : asset.pixelWidth * asset.pixelHeight
+            }
+            return total
+                + estimate(
+                    type: resource.type, format: resource.uniformTypeIdentifier, pixels: pixels,
+                    duration: asset.duration)
         }
         return total > 0 ? total : nil
+    }
+
+    /// Bytes for one file. Rates are typical of iPhone files: HEIC about a quarter of a byte per
+    /// pixel, JPEG more, PNG screenshots and RAW much more; video about 0.4 bytes per pixel each
+    /// second, which matches Apple's figures for HEVC at 1080p and 4K. A Live Photo's video
+    /// lasts about three seconds.
+    static func estimate(type: PHAssetResourceType, format: String, pixels: Int, duration: TimeInterval) -> Int64 {
+        let pixels = Double(max(pixels, 0))
+        let format = format.lowercased()
+        switch type {
+        case .photo, .fullSizePhoto, .alternatePhoto, .adjustmentBasePhoto:
+            let perPixel: Double =
+                if format.contains("heic") || format.contains("heif") { 0.25 } else if format.contains("png") {
+                    0.6
+                } else if format.contains("raw") || format.contains("dng") { 1.8 } else { 0.4 }
+            return Int64(pixels * perPixel)
+        case .video, .fullSizeVideo, .adjustmentBaseVideo:
+            return Int64(pixels * 0.4 * max(duration, 0))
+        case .pairedVideo, .fullSizePairedVideo, .adjustmentBasePairedVideo:
+            return Int64(pixels * 0.4 * 3)
+        default:
+            return 0
+        }
     }
 
     /// Photos keeps the edit recipe next to an edited photo, so it can be undone.

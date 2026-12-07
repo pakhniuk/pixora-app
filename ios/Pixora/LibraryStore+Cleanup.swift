@@ -7,6 +7,13 @@ extension LibraryStore {
     /// and ones already picked are left out. Blurry and dark photos only count when no similar
     /// photo can replace them; those are cleared in their group.
     func candidates(_ kind: CleanupKind) -> [Shot] {
+        if let cached = derived.candidates[kind] { return cached }
+        let value = findCandidates(kind)
+        derived.candidates[kind] = value
+        return value
+    }
+
+    private func findCandidates(_ kind: CleanupKind) -> [Shot] {
         let picked = Set(groups.filter { $0.cleanup != nil }.flatMap(\.shots).map(\.id))
         let open = scanned.filter { !$0.protected && !keptInCleanup.contains($0.id) && !picked.contains($0.id) }
         switch kind {
@@ -32,7 +39,7 @@ extension LibraryStore {
     /// Moves the chosen photos of a section to Ready to clear, where they are deleted together
     /// with the decided groups. Nothing is deleted yet.
     func clear(_ ids: Set<String>, in kind: CleanupKind) {
-        guard !deleting, !ids.isEmpty else { return }
+        guard !reviewLocked, !ids.isEmpty else { return }
         let chosen = candidates(kind).filter { ids.contains($0.id) }
         guard let first = chosen.first else { return }
         if let index = groups.firstIndex(where: { $0.cleanup == kind && $0.queued }) {

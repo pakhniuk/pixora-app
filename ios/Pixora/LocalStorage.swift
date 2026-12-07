@@ -69,13 +69,12 @@ final class PreviewStore: @unchecked Sendable {
         decoded.object(forKey: cacheKey(for: shot) as NSString)
     }
 
-    func image(for shot: Shot) async -> UIImage {
+    /// Nil when the preview cannot be read; views then show `MissingPhoto`.
+    func image(for shot: Shot) async -> UIImage? {
         if let cached = cachedImage(for: shot) { return cached }
         var bytes = try? data(for: shot)
         if bytes == nil { bytes = await refetch(shot) }
-        guard let bytes, let image = UIImage(data: bytes) else {
-            return UIImage(systemName: "photo")!
-        }
+        guard let bytes, let image = UIImage(data: bytes) else { return nil }
         let prepared = image.preparingForDisplay() ?? image
         let cost = Int(prepared.size.width * prepared.size.height * prepared.scale * prepared.scale) * 4
         decoded.setObject(prepared, forKey: cacheKey(for: shot) as NSString, cost: cost)
@@ -88,7 +87,7 @@ final class PreviewStore: @unchecked Sendable {
 
     /// A small preview straight from Photos, cached in memory only. Demo photos and photos
     /// Photos cannot find fall back to the large preview.
-    func thumbnail(for shot: Shot) async -> UIImage {
+    func thumbnail(for shot: Shot) async -> UIImage? {
         if let cached = cachedThumbnail(for: shot) { return cached }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited, shot.demoImage == nil,
@@ -140,7 +139,7 @@ struct PreviewImage: View {
     @EnvironmentObject private var store: LibraryStore
     let shot: Shot
     var contentMode: ContentMode = .fit
-    @State private var loaded: (key: String, image: UIImage)?
+    @State private var loaded: (key: String, image: UIImage?)?
 
     var body: some View {
         let key = store.previews.cacheKey(for: shot)
@@ -148,6 +147,8 @@ struct PreviewImage: View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+            } else if loaded?.key == key {
+                MissingPhoto()
             } else {
                 Color.soft
             }
@@ -156,8 +157,24 @@ struct PreviewImage: View {
         .accessibilityLabel(shot.protection.map { "\(shot.label), \($0)" } ?? shot.label)
         .accessibilityAddTraits(.isImage)
         .task(id: key) {
-            let result = await store.previews.image(for: shot)
+            let result = await Timing.measure("Preview image") { await store.previews.image(for: shot) }
             loaded = (key, result)
         }
+    }
+}
+
+/// A photo whose preview cannot be read: a quiet tile with a sharp outline icon drawn at the
+/// tile's own size, never a small system image stretched until it blurs.
+struct MissingPhoto: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            Image(systemName: "photo")
+                .font(.system(size: min(max(side * 0.24, 12), 48), weight: .light))
+                .foregroundStyle(Color.muted.opacity(0.8))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color.soft)
+        .accessibilityHidden(true)
     }
 }

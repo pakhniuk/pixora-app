@@ -65,7 +65,7 @@ enum ScanWorker {
             created: asset.creationDate, modified: asset.modificationDate,
             signature: PhotoSignature(hash: 0, colors: [], aspect: aspect, sharpness: 0), demoImage: nil)
         let resources = PHAssetResource.assetResources(for: asset)
-        shot.bytes = PhotoSizes.bytes(resources)
+        shot.bytes = PhotoSizes.bytes(asset, resources)
         shot.favorite = asset.isFavorite
         shot.edited = PhotoSizes.isEdited(resources)
         if asset.mediaType == .video {
@@ -102,7 +102,7 @@ enum ScanWorker {
                 created: asset.creationDate, modified: asset.modificationDate, signature: signature, demoImage: nil,
                 features: features)
             let resources = PHAssetResource.assetResources(for: asset)
-            shot.bytes = PhotoSizes.bytes(resources)
+            shot.bytes = PhotoSizes.bytes(asset, resources)
             shot.screenshot = false
             shot.favorite = asset.isFavorite
             shot.edited = PhotoSizes.isEdited(resources)
@@ -115,5 +115,49 @@ enum ScanWorker {
                 index: index, result: .failure(error), fetch: (read == begun ? now : read).timeIntervalSince(begun),
                 analysis: read == begun ? 0 : now.timeIntervalSince(read))
         }
+    }
+}
+
+/// What a scan has to read: every photo and video Pixora may see, and which of them are new or
+/// edited since the last scan. Made off the main actor, since it asks Photos about every item.
+struct ScanListing: @unchecked Sendable {
+    let assets: PHFetchResult<PHAsset>
+    let videos: PHFetchResult<PHAsset>
+    /// Every item listed, so the index can forget the ones that are gone.
+    var seen = Set<String>()
+    /// Positions in `assets` of photos to analyse.
+    var todo: [Int] = []
+    var screenshots = Set<String>()
+    /// Positions in `videos` of videos to read.
+    var newVideos: [Int] = []
+
+    /// `known` is each indexed item's modification date; an item analysed before and not
+    /// edited since is reused as it is.
+    static func make(known: [String: Double?]) -> ScanListing {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        // Every frame of a burst is a candidate; by default Photos returns only the pick.
+        options.includeAllBurstAssets = true
+        var listing = ScanListing(
+            assets: PHAsset.fetchAssets(with: .image, options: options),
+            videos: PHAsset.fetchAssets(with: .video, options: options))
+        func isNew(_ asset: PHAsset, id: String) -> Bool {
+            guard let stored = known[id] else { return true }
+            return stored != asset.modificationDate?.timeIntervalSinceReferenceDate
+        }
+        for index in 0..<listing.assets.count {
+            let asset = listing.assets.object(at: index)
+            let id = stableID(asset.localIdentifier)
+            listing.seen.insert(id)
+            if asset.mediaSubtypes.contains(.photoScreenshot) { listing.screenshots.insert(id) }
+            if isNew(asset, id: id) { listing.todo.append(index) }
+        }
+        for index in 0..<listing.videos.count {
+            let asset = listing.videos.object(at: index)
+            let id = stableID(asset.localIdentifier)
+            listing.seen.insert(id)
+            if isNew(asset, id: id) { listing.newVideos.append(index) }
+        }
+        return listing
     }
 }

@@ -46,3 +46,17 @@ struct AdaptiveStack<Content: View>: View {
         }
     }
 }
+
+/// Keeps a short label on one line in side-by-side buttons, shrinking it a little before it
+/// would wrap. At accessibility sizes the buttons stack, so the label may wrap there.
+private struct OneLine: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var size
+
+    func body(content: Content) -> some View {
+        content.lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(size.isAccessibilitySize ? 1 : 0.8)
+    }
+}
+
+extension View {
+    func oneLine() -> some View { modifier(OneLine()) }
+}

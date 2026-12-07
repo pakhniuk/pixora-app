@@ -23,6 +23,22 @@ import XCTest
         XCTAssertTrue(makeStore().groups.isEmpty)
     }
 
+    func testStudioDemoHasFourDistinctCatFrames() throws {
+        let store = makeStore()
+        store.demo()
+        let group = try XCTUnwrap(store.pendingGroups.first)
+        XCTAssertEqual(group.title, "Studio cat")
+        XCTAssertEqual(group.shots.count, 4)
+        XCTAssertTrue(group.shots.allSatisfy { $0.assetIdentifier == nil })
+        let pictures = try group.shots.map { shot in
+            let name = try XCTUnwrap(shot.demoImage)
+            let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "jpg"))
+            return try Data(contentsOf: url)
+        }
+        XCTAssertEqual(Set(pictures).count, 4)
+        XCTAssertEqual(group.kept, [group.bestID])
+    }
+
     func testLonePhotosAreLeftOutOfNewGroups() {
         let merged = PhotoGrouping.merge(
             clusters: [[makeShot("lone")], [makeShot("a"), makeShot("b")]], previous: [])
@@ -253,7 +269,10 @@ import XCTest
         XCTAssertNil(previews.cachedImage(for: shot))
         let first = await previews.image(for: shot)
         XCTAssertTrue(previews.cachedImage(for: shot) === first)
-        _ = await previews.image(for: makeShot("missing"))
+        // A preview that cannot be read gives nothing, so views draw MissingPhoto instead of a
+        // stretched system image.
+        let missing = await previews.image(for: makeShot("missing"))
+        XCTAssertNil(missing)
         XCTAssertNil(previews.cachedImage(for: makeShot("missing")))
     }
 
@@ -281,5 +300,18 @@ import XCTest
         XCTAssertEqual(store.pendingGroups.map(\.id), ["pair"])
         store.currentID = "lone"
         XCTAssertNil(store.current)
+    }
+
+    func testTheLastScanIsKeptAcrossLaunchesAndReadsPlainly() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let record = ScanRecord(date: now.addingTimeInterval(-30), items: 900, new: 0, skipped: 0)
+        XCTAssertEqual(record.statusText(now: now), "Checked just now · nothing new")
+        let found = ScanRecord(date: now.addingTimeInterval(-30), items: 900, new: 12, skipped: 3)
+        XCTAssertEqual(found.statusText(now: now), "Checked just now · 12 new · 3 could not be read")
+        // Saved with the library, and an older save without it still loads.
+        let data = try JSONEncoder().encode(SavedLibrary(groups: [], lastScan: found))
+        XCTAssertEqual(try JSONDecoder().decode(SavedLibrary.self, from: data).lastScan, found)
+        let old = try JSONEncoder().encode(SavedLibrary(groups: []))
+        XCTAssertNil(try JSONDecoder().decode(SavedLibrary.self, from: old).lastScan)
     }
 }

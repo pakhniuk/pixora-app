@@ -1,3 +1,4 @@
+import AVFoundation
 import Photos
 import UIKit
 
@@ -122,19 +123,58 @@ struct PhotoLibrary {
             return { manager.cancelImageRequest(requestID) }
         }
     }
+    /// A video to play in a preview, downloaded from iCloud if needed. Times out like a photo.
+    static func playerItem(_ identifier: String) async throws -> AVPlayerItem {
+        try await loadPlayerItem(identifier).item
+    }
+
+    /// Photos hands the item over once and nothing else holds it, so it may cross to the main actor.
+    private struct LoadedVideo: @unchecked Sendable { let item: AVPlayerItem }
+
+    private static func loadPlayerItem(_ identifier: String) async throws -> LoadedVideo {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject else {
+            throw AppFailure.message("This video is no longer in Photos.")
+        }
+        let timeoutError = AppFailure.message("An iCloud video took too long to download.")
+        return try await CancellableRequest<LoadedVideo>.run(timeout: previewTimeout, timeoutError: timeoutError) {
+            complete in
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .automatic
+            let manager = PHImageManager.default()
+            let requestID = manager.requestPlayerItem(forVideo: asset, options: options) { item, info in
+                if let item {
+                    complete(.success(LoadedVideo(item: item)))
+                } else {
+                    complete(
+                        .failure(
+                            (info?[PHImageErrorKey] as? Error)
+                                ?? AppFailure.message("The video could not be loaded.")))
+                }
+            }
+            return { manager.cancelImageRequest(requestID) }
+        }
+    }
     /// Deletes the extras of several groups in one Photos change, so the person confirms once.
     static func delete(_ batch: [(group: PhotoGroup, removed: [Shot])]) async throws {
         // Revalidate every kept and removed original immediately before Apple's
         // atomic change transaction. Missing/edited photos never silently pass.
         guard !batch.isEmpty else { return }
         for (group, removed) in batch {
-            // A whole group may be cleared on purpose, but never by an empty or mismatched list.
-            guard !removed.isEmpty, Set(removed.map(\.id)) == Set(group.extras.map(\.id)) else {
+            // A whole group may be cleared on purpose, or a large one in parts, but never by an
+            // empty list or one that names a kept photo.
+            guard !removed.isEmpty, removed.count <= LibraryStore.maxBatch,
+                Set(removed.map(\.id)).isSubset(of: Set(group.extras.map(\.id)))
+            else {
                 throw AppFailure.message("Nothing to delete in one of the groups. Scan Photos again.")
             }
             guard group.shots.allSatisfy({ $0.assetIdentifier != nil }) else {
                 throw AppFailure.message("These are demo photos.")
             }
+        }
+        // One confirmation never covers more than the app promises.
+        guard batch.map(\.removed.count).reduce(0, +) <= LibraryStore.maxBatch else {
+            throw AppFailure.message("Too many photos for one deletion. Delete them in parts from Ready to clear.")
         }
         let identifiers = batch.flatMap { $0.group.shots.compactMap(\.assetIdentifier) }
         let found = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
