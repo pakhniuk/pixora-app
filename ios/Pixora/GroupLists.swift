@@ -2,6 +2,12 @@ import SwiftUI
 
 /// The two lists on Home: groups still to review, and groups that are done. Decided groups
 /// wait in Ready to clear.
+/// Screens pushed from Home.
+enum HomeRoute: Hashable {
+    case similar
+    case cleanup(CleanupKind)
+}
+
 enum HomeList: String, CaseIterable, Identifiable {
     case review, done
     var id: Self { self }
@@ -61,12 +67,13 @@ struct StudioPendingGroupCard: View {
         compare()
     }
 
-    /// Every photo of the group as equal squares, four to the width: a smaller group leaves grey
-    /// space on the right, a larger one scrolls sideways. Tapping the strip works as Compare does.
+    /// Every photo of the group as equal squares, four to the width, the suggested one first so
+    /// what Keep suggested keeps is always in view: a smaller group leaves grey space on the
+    /// right, a larger one scrolls sideways. Tapping the strip works as Compare does.
     private var choosingStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                ForEach(group.shots) { shot in
+                ForEach(group.suggestedFirst) { shot in
                     tile(shot)
                         .containerRelativeFrame(.horizontal, count: 4, spacing: 6)
                 }
@@ -91,6 +98,8 @@ struct StudioPendingGroupCard: View {
             .aspectRatio(1, contentMode: .fit)
             .overlay { PreviewImage(shot: shot, contentMode: .fill) }
             .clipShape(RoundedRectangle(cornerRadius: 9))
+            // The photos Keep suggested would clear are a little faded, so what stays stands out.
+            .opacity(extras.contains { $0.id == shot.id } ? 0.6 : 1)
             // The suggested photo is outlined, so it is clear what Keep suggested keeps.
             .overlay {
                 if shot.id == best.id {
@@ -109,15 +118,19 @@ struct StudioPendingGroupCard: View {
             }
     }
 
+    static func outcome(photos: Int, clearing: Int, bytes: Int64) -> String {
+        var text = "\(photos) photos · \(clearing) to clear"
+        if bytes > 0 { text += " · \(PhotoSizes.text(bytes))" }
+        return text
+    }
+
     /// The date names the moment; the strip below already shows the photos, so no cover repeats them.
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(group.name).font(.headline)
-            Text(
-                group.shots.bytes > 0
-                    ? "\(group.shots.count) photos · \(PhotoSizes.text(group.shots.bytes))"
-                    : "\(group.shots.count) photos"
-            ).font(.caption).foregroundStyle(Color.muted)
+            // What Keep suggested does, before it is tapped: how many go and the space they free.
+            Text(Self.outcome(photos: group.shots.count, clearing: extras.count, bytes: extras.bytes))
+                .font(.caption).foregroundStyle(Color.muted)
             if !group.protectedIDs.isEmpty {
                 Label("\(group.protectedIDs.count) always kept", systemImage: "heart")
                     .font(.caption).foregroundStyle(Color.muted)
@@ -154,7 +167,8 @@ struct GroupStatusCard: View {
                 Text(status).font(.subheadline).foregroundStyle(Color.muted).fixedSize(
                     horizontal: false, vertical: true)
                 if group.queued && group.extras.bytes > 0 {
-                    Text("Frees \(PhotoSizes.text(group.extras.bytes))").font(.caption).foregroundStyle(Color.muted)
+                    Text("Frees about \(PhotoSizes.text(group.extras.bytes))").font(.caption).foregroundStyle(
+                        Color.muted)
                 }
             }
             Spacer()
@@ -198,4 +212,12 @@ struct GroupStatusList: View {
             }
         }
     }
+}
+
+/// Similar photos lists groups a page at a time: a long plain stack would measure every card.
+enum GroupPage {
+    static let size = 30
+
+    /// How many more cards Show more adds: the next page, or what is left.
+    static func more(shown: Int, total: Int) -> Int { max(0, min(size, total - shown)) }
 }

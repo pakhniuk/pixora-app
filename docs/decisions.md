@@ -2,6 +2,162 @@
 
 Product and architecture decisions, newest first. Each one says what was decided, why, and what it changes. Add a new entry instead of editing an old one; when a decision is reversed, say so in the new entry and link the old one.
 
+## 2026-12-06: Fixes from the first-beta QA review
+
+- **Decision:** Delete waits for scans and regroups; a scan settles an unverified deletion only with full access and otherwise leaves the journal alone; with limited access the person can put the unverified groups back for review. Sizes are estimates from public PhotoKit properties. Opting out of usage numbers stops the SDK and deletes its queue. Each regroup has its own generation. Zoom keeps three images at most.
+- **Why:** the QA review (`docs/beta-qa-roadmap.md`) found that a scan finishing during a Delete cleared the journal, that a limited-access scan treated hidden photos as deleted and cleared it too, that sizes came from the private `fileSize` key, that queued signals could still be sent after a No, and that a late regroup could overwrite a newer one. Photos cannot tell a hidden photo from a deleted one under limited access, so the only safe way out without full access is to undo the decision, never to count or forget anything.
+- **Changes:** `canDelete`, `reviewLocked`, `regroupID` in `LibraryStore.swift`; `recover`, `returnUnverified`, `unverifiedMessage` and counting in `resolvePending` in `LibraryStore+Deletion.swift`; `regroup`, the scan's recovery step, pause watcher and commit guard in `LibraryStore+Scan.swift`; `ScanListing` in `ScanWorker.swift`; `PhotoSizes.estimate` in `Storage.swift`; `UsageStats.stop`; `MediaNoun` in `Models.swift`; Zoom, Compare and Ready to clear views. Tests: `JournalSafetyTests`, `MediaDetailsTests`, `UsageStatsTests`, `testZoomOffersAnotherTryWhenAPhotoCannotLoad`, the audit (`zoom-failed`). Still to check on the phone: recovery with limited access, Pause with a stalled iCloud download, opt-out with a queued signal offline, and estimated sizes against Settings › iPhone Storage.
+
+## 2026-12-06: The suggested photo comes first in a group
+
+- **Decision:** a group lists its suggested photo first, then the others in the order they were taken, on the card, in Compare and in Zoom.
+- **Why:** the owner asked for it. What Keep suggested keeps is always the first tile, even when a group scrolls sideways, and Compare starts at the beginning of its strip instead of the middle.
+- **Changes:** `PhotoGroup.suggestedFirst` in `Models.swift`, used by `StudioPendingGroupCard`, `CompareDraft.candidates` and `GroupZoomView`. The stored order of `shots` is unchanged. Tests: `testTheSuggestedPhotoComesFirst`, `testListReviewOpensCompareAndSavesOnRequest`, `testZoomKeepsChoicesInTheGroup`.
+
+## 2026-12-06: Key actions stay in reach at the largest text size; transitions get timing marks
+
+- **Decision:** at accessibility text sizes, bars that only explain (the empty clean-up hint, the note under Delete) step aside or move into the list, controls that stood side by side stack, and icons on small tiles keep their size; the logo shrinks rather than breaks. Screen changes and photo loading emit signposts for Instruments.
+- **Why:** design roadmap P1, item 7: the new largest-text test found Home wider than the screen, the clean-up grid and Ready to clear photos hidden under their bars, and broken words; a latency target needs measurements on the phone first, taken apart for transitions and for thumbnails.
+- **Changes:** `continueRow` in `PixoraApp.swift`, `StudioWordmark`, `CleanupView` and `StudioCleanupPreview`, `DeleteNote` in `ClearQueue.swift`, new `Timing.swift`. Tests: `testCheckingItemsBeforeDeleteAtTheLargestTextSize`, `testTimingMarksPassTheWorkThrough`.
+
+## 2026-12-06: One photo can be kept from Ready to clear
+
+- **Decision:** a photo in Ready to clear opens at full size and Keep this photo removes only it from the queue (`LibraryStore.spare`).
+- **Why:** design roadmap P1, item 6: the only correction there was Put back for a whole group, so one wrong photo meant deciding the group again.
+- **Changes:** `QueuedPhotoView` and tappable thumbnails in `ClearQueue.swift`, `spare` in `LibraryStore+Review.swift`. It refuses while `pending` is not empty, so the journal rule holds. Tests in `ClearQueueTests`, the audit (`queued-photo`) and `testNewPhotoAlertsOfferCanBeDeclinedAndChangedInSettings`.
+
+## 2026-12-06: Clean-up items can be checked before they are chosen
+
+- **Decision:** a visible corner button opens any item larger without changing the selection; the preview pages through the section or the selection; videos play from Photos; blurry and dark photos start unselected and show the reason they were suggested.
+- **Why:** design roadmap P1, item 6: the larger view hid behind touch and hold, Preview selected showed only the first item, a video preview was a still, and a preselected blurry section made it easy to clear a meaningful photo unseen.
+- **Changes:** `CleanupPreviewRequest`, `StudioCleanupPreview` and `CleanupVideo` in `Cleanup.swift`, `PhotoLibrary.playerItem` (network allowed, same timeout as photos), `LowQuality.reason` in `Models.swift`; `CleanupKind.selectsAll` is gone. Tests in `CleanupTests` and `testNewPhotoAlertsOfferCanBeDeclinedAndChangedInSettings`. Video playback from iCloud needs a check on the phone.
+
+## 2026-12-06: Similar photos pages its groups
+
+- **Decision:** the list shows 30 group cards, then a Show more button that adds up to 30 at a time.
+- **Why:** design roadmap P1, item 4: beyond 30 groups the next ones appeared only after deciding earlier ones, so a specific later group could not be reached. A page keeps the plain stack, which the accessibility audit needs, at a size that stays quick.
+- **Changes:** `GroupPage` in `GroupLists.swift`, `shownGroups` in `PixoraApp.swift`, the `--ui-test-many-groups` launch argument, `testShowMoreAddsOnePageOrWhatIsLeft` and `testShowMoreReachesGroupsPastTheFirstPage`.
+
+## 2026-12-06: Compare names each state and saves only from the button
+
+- **Decision:** the photo in Compare shows Suggested, and Kept, To clear or "always kept" in words; Compare reopens on the photo last looked at and keeps a draft where every mark was cleared; the swipe up that saved the group is removed.
+- **Why:** design roadmap P1, item 5: one checkmark meant suggested, kept and protected; reopening jumped back to the suggestion and could mark it again behind the person's back; a vertical swipe could send a group to Ready to clear while the person only meant to scroll.
+- **Changes:** `CompareDraft.inspected`, `emptiedInCompare`, `toggleMark` and `status` in `GroupCompare.swift`, `studioPhotoTag` in `StudioStyle.swift`, `QueuedRow` in `ClearQueue.swift` stacks at accessibility sizes. Tests in `CompareDraftTests` and `testListReviewOpensCompareAndSavesOnRequest`.
+
+## 2026-12-06: Play the approved sequence in the main loader
+
+- **Decision:** replace the repeating illustration with the approved sample sequence, from the scan line through the selected tile in each group.
+- **Why:** the checkmarks should be visible during ordinary scans, including quick successful rescans.
+- **Changes:** the animation plays once and holds its final image. A quick successful scan waits only for the rest of the sequence. Waiting is skipped with Reduce Motion, Pause and scan errors. The illustration is independent of the real counters and review choices.
+
+## 2026-12-06: Keep the animation in the scan flow
+
+- **Decision:** remove the temporary scan animation preview and replay controls from Settings.
+- **Why:** the owner approved the animation and only needs it during scans.
+- **Changes:** the scan still shows the sweep, grouping and the suggested tile with its checkmark.
+
+## 2026-12-06: The scan finale can be replayed from Settings
+
+- **Decision:** add a sample animation under Settings › Demo and hold the final frame with the checkmarks visible.
+- **Why:** a repeat scan can have no new suggestions, and the real finale passes quickly.
+- **Changes:** the preview uses the same grid as a completed scan and does not access the photo library or change the review.
+
+## 2026-12-06: Show the selected tile before a group folds
+
+- **Decision:** mark one suggested tile in each illustrative group with a sage checkmark before the other tiles dim and fold behind it.
+- **Why:** the recommendation should be visible while the group is still together.
+- **Changes:** the checkmark stays on the representative tile through the closing animation. Nothing is selected in the library by this illustration.
+
+## 2026-12-06: The scan animation shows three distinct phases
+
+- **Decision:** label the visual phases, sweep a line over the waiting tiles, outline the matches as they form, then hold the groups briefly before they fold into suggested tiles.
+- **Why:** on the phone, a quick scan could end before the visual grouping was easy to see.
+- **Changes:** the same compact grid illustrates scanning and grouping throughout the scan. A foreground scan with suggestions plays the full closing sequence before Library. The progress indicator remains tied to the library scan.
+
+## 2026-12-06: The scan grid resolves into suggested shots
+
+- **Decision:** replace the constellation with a compact monochrome grid of falling symbols. When a foreground scan returns suggestions, sweep a line over the visual groups and collapse each into one tile before showing Library.
+- **Why:** the animation previews the review decision while the scan count and progress continue to reflect the actual library. The symbolic tiles represent no real photos.
+- **Changes:** the visual follows the clock during scanning and plays its ending only after the store produces reviewable groups. Paused scans, alerts, background scans and Reduce Motion skip the ending.
+
+## 2026-12-06: Group outcomes are visible before deciding
+
+- **Decision:** group cards state the outcome of Keep suggested and fade the photos it clears; Keep all suggestions carries its count and uses the sage suggested style; Compare opens on the suggested photo when it is marked.
+- **Why:** design roadmap P1, items 4 and 5: people saw what stays only after deciding, the bulk action outweighed the per-group ones, and Compare could open on a Favorite instead of the suggestion.
+- **Changes:** `StudioPendingGroupCard.outcome` and tile opacity in `GroupLists.swift`, `keepAllBar` in `PixoraApp.swift`, `CompareDraft.openingIndex` in `GroupCompare.swift`, tests in `CompareDraftTests`.
+
+## 2026-12-06: Large picks are deleted in parts of 500
+
+- **Decision:** `nextBatch` returns items of a group with the photos this Delete removes. A group with more than 500 extras goes in parts of 500; the rest stays decided in Ready to clear. `PhotoLibrary.delete` accepts a subset of a group's extras and refuses more than 500 in one request. The note before Delete shows the size of this batch.
+- **Why:** a clean-up pick is one group, so 2,000 screenshots went to Photos in one confirmation, against the promise of at most 500 per change. The note showed the whole queue's size while only the first batch was deleted.
+- **Changes:** `DeletionBatchItem` and `nextBatch` in `LibraryStore+Deletion.swift`, the subset and limit checks in `PhotoLibrary.swift`, `resolvePending` keeps the rest of a partly deleted group queued, `DeleteBar` counts the batch. Tests in `ClearQueueTests`. The journal format is unchanged: it already lists the removed photos.
+
+## 2026-12-06: Home states what each number covers
+
+- **Decision:** the total says when it is an estimate so far; earlier deletions read "removed with Pixora"; the scanned count names videos; the last scan's result is saved (`ScanRecord` in `SavedLibrary`, decoded if present) and shown under the title; the demo is offered with Photos access off, only before any real review.
+- **Why:** the design roadmap (`docs/design-roadmap.md`, P0) found numbers that could be read as more than they meant, and a returning person could not tell what the last scan did.
+- **Changes:** `LibrarySummary.totalIsPartial`, `scannedText` and `videos`; `ScanRecord`; `libraryTitle` and `scanControls` in `PixoraApp.swift`; tests in `CleanupTests`, `LibraryStoreTests` and two UI tests.
+
+## 2026-12-06: Derived lists are cached in the store
+
+- **Decision:** `LibraryStore` keeps the lists and totals it derives (groups to review, decided and done groups, clean-up candidates, sizes, the Home summary) in `DerivedState`, cleared whenever `groups`, `scanned`, `keptInCleanup` or `cleared` change. Builds for the owner's iPhone use the Release configuration, as TestFlight will.
+- **Why:** the owner saw screen changes take seconds. Home and the Similar screen read these values many times per redraw, and each read filtered and sorted the whole library. A Debug build on the phone made it several times slower again.
+- **Changes:** `DerivedState` in `LibraryStore.swift`, cached reads in `+Review`, `+Cleanup` and `LibraryHome.swift`, sort keys computed once in `PhotoGroup.reviewOrder`, and `HomePerformanceTests` (a time budget on a large library, and that every change clears the cache).
+
+## 2026-12-06: Found and freed space arrive with motion
+
+- **Decision:** the Home total rolls up when it appears, and the summary after a Delete leads with the size in large type, a bouncing sage tick and a success tap. The size still reads "in removed items", since the space returns only when Recently Deleted empties.
+- **Why:** finding space and freeing it are the two rewards in Pixora. Printed at once they passed unnoticed; the summary led with a count of photos rather than the space people came for.
+- **Changes:** `LibraryDashboard.total` and `LibrarySummary.rollStart` in `LibraryHome.swift`, `DeletionSummaryView` in `ClearQueue.swift`, a test in `CleanupTests`.
+
+## 2026-12-06: Home header holds the title only
+
+- **Decision:** the Library header shows the title and the photo count. A paused scan is a row of its own (count left, advice, Continue scan); "freed so far" sits under the "You can free" total. Check new photos stays beside the title as a quiet pill.
+- **Why:** three status lines and a dark button competed with the title. Space freed and space still to clear belong together, and the paused scan's button belongs with the count it acts on.
+- **Changes:** `libraryHeader` and `continueRow` in `PixoraApp.swift`, `LibrarySummary.freedBytes` and the total row in `LibraryHome.swift`.
+
+## 2026-12-06: One status on the scan screen; words where a size is missing
+
+- **Decision:** the scan animation has no label of its own; the stage under the counter is the only status. Home never shows a bare dash for a size: it says "Measuring…", "Size unknown" or "Nothing to clear".
+- **Why:** with the animation looping, its label changed every few seconds next to a different, real stage ("Finding similar photos"), and "tiles" meant nothing to people. A dash under "space to clear" read as an error.
+- **Changes:** `ScanTileGrid` (label removed), `StudioScanCard` centred on Home, `LibrarySummary.sizeText` and `hasItems`, tests in `CleanupTests` and the scan UI test.
+
+## 2026-12-06: The scan animation loops
+
+- **Decision:** the sample animation on the scan card repeats every 4.4 seconds while the scan runs, with a short hold on the result and a fade between rounds. A finished scan lets the round in progress reach its checked tiles before the results appear, so the wait is never more than one round.
+- **Why:** a scan of a large library takes minutes. Played once, the animation froze after three seconds and the rest of the scan looked like a still picture; the counter moving once a second was not enough to show the app was still working. The owner asked for it to repeat.
+- **Changes:** `ScanTileGrid` in `StudioStyle.swift` (`loopTime`, `opacity`, `remaining`), unit tests in `ScanProgressTests`, and the scan UI test now waits for a round to start over.
+
+## 2026-12-05: The first beta is free; bundle ID com.pixoraapp.pixora
+
+- **Decision:** the TestFlight beta has no paywall and no limits; pricing and the free limit (15 groups a day or 1 GB a month, section 11 of the product plan) are decided before the public launch. The app's bundle ID is `com.pixoraapp.pixora`. The app ships a privacy manifest and declares that it uses no non-exempt encryption.
+- **Why:** testers should use Pixora the way they would without a limit, so the beta's numbers (groups decided, time to first deletion) show real behaviour and can inform a fair limit. TestFlight builds are free to testers anyway. The privacy manifest is required for uploads, since Pixora reads `UserDefaults`; the encryption key saves the compliance question on every build.
+- **Changes:** `PrivacyInfo.xcprivacy` (UserDefaults reason CA92.1; product interaction for analytics, not linked, no tracking) in the app's resources, `ITSAppUsesNonExemptEncryption = NO` in `Info.plist`, bundle IDs in `scripts/generate-ios-project.py`. "What to Test" should tell testers that the beta is free and the release will have a free tier and Pixora Pro. Builds for personal iPhones on a free development team may keep their own bundle ID until the paid account exists.
+
+## 2026-12-05: Layouts switch on text size, not on what fits
+
+- **Decision:** screens choose between a row and a column, or a photo size, from the Dynamic Type size (and on onboarding the screen height) instead of `ViewThatFits`.
+- **Why:** with `ViewThatFits` a larger text size swaps in another view, which Apple's accessibility audit reports as text that cannot change size. It went unnoticed while the test simulator was set to the largest size. The choice by size is also predictable on every device.
+- **Changes:** `LibraryDashboard`, `RootView.libraryHeader` and `OnboardingView.photoHeight`. `ViewThatFits` stays only around Check new photos / New photos, a label that never reaches the audit in a test. The paywall and its free limit (phase 2) wait for the owner's decision on the limit.
+
+## 2026-12-05: Keep all leads to Ready to clear; sizes come with their caveats
+
+- **Decision:** after Keep all suggestions, Ready to clear opens at once. Home shows the total space to free, says "Measuring…" while sizes are unknown, and explains under the card that sizes are of originals and that space returns after Recently Deleted. Beta feedback goes through TestFlight.
+- **Why:** the owner expected Keep all to delete the other photos; going straight to Delete meets that expectation without weakening the rule that deciding deletes nothing. A figure that iPhone Storage does not confirm the same day would cost trust, so the caveat sits next to it. TestFlight feedback needs no address or server, keeping phase 1 free of anything leaving the phone.
+- **Changes:** `LibraryDashboard` gains the total and `LibrarySummary.measuring`; `SpaceNote` under the card; `keepAllBar` opens the queue and shows from two groups; Settings › Beta always shows Send feedback (`itms-beta://`).
+
+## 2026-12-05: Beta numbers measure the first group and the first deletion
+
+- **Decision:** the daily usage signal adds three numbers: groups decided, Keep all uses, and once per install the minutes from the first scan to the first deletion. Pushed screens use the system navigation bar so the back swipe works.
+- **Why:** the beta's exit criteria are "half of testers finish their first group" and the time to the first deletion; the signal counted only scans and deleted photos, so neither could be answered. The back swipe is an iOS habit, and with a hidden bar iOS 26 turns it off.
+- **Changes:** `UsageStats.decided`, `Summary.groupsDecided`, `keepAll` and `minutesToFirstDeletion`; consent, the one signal and "numbers only" are unchanged. `HomeRoute` drives a `NavigationStack` in `RootView`. Restores from Recently Deleted are still not measurable from the app.
+
+## 2026-12-05: Home is a Library dashboard; similar groups get their own screen
+
+- **Decision:** Home shows what the last scan found instead of the group list: the number of photos scanned, then one card with Similar photos (groups to review, space to clear) and a row for each clean-up section with its count and size. Similar photos opens its own screen with the group cards and a Keep all suggestions button pinned to the bottom. Before the first scan Home is a single invitation to scan.
+- **Why:** the person wants to see at a glance where the space is and choose where to start. A long list of groups hid the clean-up sections behind a button, and Keep all suggestions sat below every card, out of reach. The design follows the owner's reference screens.
+- **Changes:** `LibrarySummary` (in `LibraryHome.swift`) computes the numbers from the same sources as before (`pendingGroups`, `suggestedBytes`, `candidates`); `LibraryDashboard`, `ScanInvite` and `PixelField` draw Home; `RootView` switches between Home, Similar photos and Compare. `StudioCleanupLibrary` and `CleanupSection` are removed. Keep all suggestions still confirms and only queues; nothing about deletion changes.
+
 ## 2026-12-05: Groups with the most photos to clear come first
 
 - **Decision:** To review is ordered by how many photos each group can clear, largest first; ties go to the larger size, then to the scan's order (newest first). Compare's next group and Keep all suggestions follow the same order.

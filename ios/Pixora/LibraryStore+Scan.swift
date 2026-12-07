@@ -19,7 +19,8 @@ extension LibraryStore {
             defer { measuring = false }
             let details = await Task.detached(priority: .utility) { PhotoSizes.read(all, files: files) }.value
             let accessible = await Task.detached(priority: .utility) { PhotoSizes.accessibleCount() }.value
-            guard generation == scanID, !scanning else { return }
+            // A deletion in progress or waiting to be verified describes the groups as they were.
+            guard generation == scanID, !scanning, !deleting, pending.isEmpty else { return }
             // Photos only answers for photos it can show, so a photo missing from the answer was
             // deleted, or is no longer in the photos Pixora may see. Never inferred without access.
             if status == .authorized || status == .limited {
@@ -131,19 +132,27 @@ extension LibraryStore {
 
     /// Regroups the last scan at a new similarity level. Finished groups whose photos are
     /// unchanged stay finished, and nothing is read from Photos.
+    /// Each regroup has its own generation, so when the level changes again before grouping
+    /// finishes, only the latest choice is applied. A choice made in review while grouping ran
+    /// starts the grouping again from it, so no decision is lost.
     func regroup(level: SimilarityLevel) {
         guard !deleting, !scanning, pending.isEmpty, !scanned.isEmpty, groups.first?.isDemo != true else { return }
         pause()
         let shots = scanned
         let previous = groups
-        let scanID = generation
+        let scanID = UUID()
+        generation = scanID
+        regroupID = scanID
         activity = "Finding similar photos"
         Task {
             let merged = await Task.detached(priority: .userInitiated) {
                 await PhotoGrouping.build(from: shots, previous: previous, level: level)
             }.value
+            guard generation == scanID else { return }
+            regroupID = nil
             if activity == "Finding similar photos" { activity = nil }
-            guard generation == scanID, !scanning, !deleting else { return }
+            guard !scanning, !deleting, pending.isEmpty else { return }
+            if Self.decisions(groups) != Self.decisions(previous) { return regroup(level: level) }
             // Clean-up picks made while grouping ran are kept.
             let similar = merged.filter { $0.cleanup == nil }
             groups = similar + PhotoGrouping.carryCleanup(groups, shots: shots, similar: similar)
@@ -152,6 +161,13 @@ extension LibraryStore {
             save()
         }
     }
+    /// What the person decided in each similar group, to tell whether review changed meanwhile.
+    static func decisions(_ groups: [PhotoGroup]) -> [String] {
+        groups.filter { $0.cleanup == nil }.map {
+            "\($0.id) \($0.kept.sorted()) \($0.queuedAt?.timeIntervalSince1970 ?? 0) \($0.reviewed)"
+        }
+    }
+
     /// `added` is how many photos the person just added to Pixora's limited access, so the scan
     /// can say what came of them. A `quiet` scan runs while Pixora is in the background: it reads
     /// only photos stored on the iPhone, shows no alerts and leaves an open group open.
@@ -160,7 +176,11 @@ extension LibraryStore {
     ) {
         guard !deleting, !scanning else { return }
         let waitingBefore = pendingGroups.count
+        // A regroup still running is replaced by this scan, which groups everything again.
+        regroupID = nil
         pause()
+        scanCompletion = nil
+        scanStartedAt = Date()
         scanning = true
         if !quiet { message = nil }
         failureCount = 0
@@ -179,35 +199,29 @@ extension LibraryStore {
                 let status = try await PhotoLibrary.authorize()
                 limited = status == .limited
                 photosAccessDenied = false
-                let options = PHFetchOptions()
-                options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-                // Every frame of a burst is a candidate; by default Photos returns only the pick.
-                options.includeAllBurstAssets = true
-                let assets = PHAsset.fetchAssets(with: .image, options: options)
-                let videos = PHAsset.fetchAssets(with: .video, options: options)
-                guard assets.count + videos.count > 0 else {
-                    throw AppFailure.message(
-                        "No accessible photos yet. Choose photos in iPhone Settings, or try the demo.")
+                // An interrupted deletion is settled first, and only from what Photos confirms.
+                // With limited access it cannot be, so the scan leaves the groups and journal alone.
+                if !pending.isEmpty {
+                    if status == .authorized { recover() }
+                    guard pending.isEmpty else { throw AppFailure.message(unverifiedMessage) }
                 }
                 guard let database else {
                     throw AppFailure.message("Pixora could not open its photo index. Restart the app and try again.")
                 }
                 let started = Date()
-                let known = try database.editDates()
-                var seen = Set<String>()
-                var todo: [Int] = []
-                var screenshots = Set<String>()
-                for index in 0..<assets.count {
-                    let asset = assets.object(at: index)
-                    let id = stableID(asset.localIdentifier)
-                    seen.insert(id)
-                    if asset.mediaSubtypes.contains(.photoScreenshot) { screenshots.insert(id) }
-                    // A photo analysed before and not edited since is reused as it is.
-                    if let stored = known[id], stored == asset.modificationDate?.timeIntervalSinceReferenceDate {
-                        continue
-                    }
-                    todo.append(index)
+                // Listing the library reads every photo's details from Photos: off the main actor.
+                let listing = try await Task.detached(priority: .userInitiated) {
+                    try ScanListing.make(known: database.editDates())
+                }.value
+                let assets = listing.assets
+                let videos = listing.videos
+                guard assets.count + videos.count > 0 else {
+                    throw AppFailure.message(
+                        "No accessible photos yet. Choose photos in iPhone Settings, or try the demo.")
                 }
+                let seen = listing.seen
+                let todo = listing.todo
+                let screenshots = listing.screenshots
                 var batch: [Shot] = []
                 var inCloud: [Int] = []
                 var skipped = 0
@@ -228,7 +242,7 @@ extension LibraryStore {
                         guard !indices.isEmpty else { continue }
                         // Downloads heat the iPhone, so fewer run at once.
                         let width = network ? ScanWorker.cloudWidth : ScanWorker.width
-                        try await withThrowingTaskGroup(of: ScanWorker.Outcome.self) { group in
+                        try await withThrowingTaskGroup(of: ScanWorker.Outcome?.self) { group in
                             var next = 0
                             var done = 0
                             func start() {
@@ -237,9 +251,25 @@ extension LibraryStore {
                                 group.addTask { await ScanWorker.analyse(asset, index: index, network: network) }
                                 next += 1
                             }
+                            // Pause answers at once: this watcher wakes the loop, which cancels the
+                            // photos in flight instead of waiting for a slow iCloud download.
+                            group.addTask { [weak self] in
+                                while !Task.isCancelled {
+                                    if await self?.pausing != false { return nil }
+                                    try? await Task.sleep(for: .milliseconds(100))
+                                }
+                                return nil
+                            }
                             while next < min(width, indices.count) { start() }
-                            while let outcome = try await group.next() {
+                            while let result = try await group.next() {
                                 try Task.checkCancellation()
+                                guard let outcome = result else {
+                                    if pausing {
+                                        group.cancelAll()
+                                        activity = "Pausing · sorting the photos read so far"
+                                    }
+                                    continue
+                                }
                                 done += 1
                                 finished += 1
                                 fetchSeconds += outcome.fetch
@@ -274,21 +304,15 @@ extension LibraryStore {
                                     activity = "Pausing · sorting the photos read so far"
                                 } else if next < indices.count {
                                     start()
+                                } else if done == indices.count {
+                                    // Every photo is read: stop the pause watcher so the pass ends.
+                                    group.cancelAll()
                                 }
                             }
                         }
                     }
                     // Videos need no preview or analysis: only their length and size.
-                    var newVideos: [Int] = []
-                    for index in 0..<videos.count {
-                        let asset = videos.object(at: index)
-                        let id = stableID(asset.localIdentifier)
-                        seen.insert(id)
-                        if let stored = known[id], stored == asset.modificationDate?.timeIntervalSinceReferenceDate {
-                            continue
-                        }
-                        newVideos.append(index)
-                    }
+                    let newVideos = listing.newVideos
                     for (done, index) in newVideos.enumerated() where !pausing {
                         try Task.checkCancellation()
                         batch.append(ScanWorker.quickShot(videos.object(at: index), label: "Video \(index + 1)"))
@@ -320,18 +344,23 @@ extension LibraryStore {
                 guard generation == scanID, !shots.isEmpty else {
                     throw AppFailure.message("Photos could not be loaded. Your previous review is unchanged.")
                 }
-                lastScan = ScanSummary(
-                    photos: assets.count + videos.count, analysed: analysed, skipped: skipped,
-                    seconds: Date().timeIntervalSince(started),
-                    fetchSeconds: fetchSeconds, analysisSeconds: analysisSeconds, inCloud: inCloud.count)
+                if !quiet && !pausing { activity = "Grouping similar photos" }
                 let previous = groups
                 let merged = await Task.detached(priority: .userInitiated) {
                     await PhotoGrouping.build(from: shots, previous: previous, level: level)
                 }.value
                 try Task.checkCancellation()
-                guard generation == scanID else { return }
+                // Delete waits for the scan, so nothing can be waiting for verification here; if
+                // something is, the journal wins and these groups are not applied.
+                guard generation == scanID, pending.isEmpty, !deleting else { return }
+                // The time includes grouping, so it is the wait the person actually had.
+                lastScan = ScanSummary(
+                    photos: assets.count + videos.count, analysed: analysed, skipped: skipped,
+                    seconds: Date().timeIntervalSince(started),
+                    fetchSeconds: fetchSeconds, analysisSeconds: analysisSeconds, inCloud: inCloud.count)
+                lastScanRecord = ScanRecord(
+                    date: Date(), items: assets.count + videos.count, new: analysed, skipped: skipped)
                 groups = merged
-                pending = []
                 if !quiet || !merged.contains(where: { $0.id == currentID && $0.needsReview }) { currentID = nil }
                 scanned = shots
                 groupedCount = shots.count
@@ -357,6 +386,7 @@ extension LibraryStore {
                     let note = Self.addedMessage(added: added, newGroups: pendingGroups.count - waitingBefore)
                     message = message.map { note + "\n\n" + $0 } ?? note
                 }
+                if !quiet && !pausing && message == nil { scanCompletion = scanID }
                 measureSizes()
                 if automatic && !pendingGroups.isEmpty { analyze(backend: backend, keepingMessage: true) }
             } catch is CancellationError {} catch {
@@ -396,6 +426,7 @@ extension LibraryStore {
         groups = []
         currentID = nil
         lastScan = nil
+        lastScanRecord = nil
         failureCount = 0
         save()
         let previews = previews
@@ -416,7 +447,9 @@ extension LibraryStore {
                 photosAccessDenied = true
                 return
             }
-            if arguments.contains("--demo") || arguments.contains("--ui-test-seed") {
+            if arguments.contains("--demo") || arguments.contains("--ui-test-seed")
+                || arguments.contains("--ui-test-empty") || arguments.contains("--ui-test-scanning")
+            {
                 // Synthetic cases never depend on the simulator's persistent Photos permission.
                 return
             }

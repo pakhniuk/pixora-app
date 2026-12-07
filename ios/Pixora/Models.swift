@@ -113,6 +113,13 @@ struct PhotoGroup: Codable, Identifiable, Sendable {
     var protectedIDs: Set<String> { Set(shots.filter(\.protected).map(\.id)) }
     /// Photos that can be cleared.
     var clearable: [Shot] { shots.filter { !$0.protected } }
+    /// The order people see a group in: the suggested photo first, then the others as taken.
+    var suggestedFirst: [Shot] {
+        guard let best = shots.firstIndex(where: { $0.id == bestID }), best > 0 else { return shots }
+        var ordered = shots
+        ordered.insert(ordered.remove(at: best), at: 0)
+        return ordered
+    }
     /// A lone photo has nothing to compare, and a group of protected photos has nothing to
     /// clear, so neither joins the review queue.
     var needsReview: Bool {
@@ -124,17 +131,31 @@ extension PhotoGroup {
     /// The order groups are reviewed in: the ones with the most photos to clear first, so a few
     /// decisions free the most. Ties go to the larger size, then keep the scan's order (newest
     /// first), so the list does not shuffle between launches.
-    static func reviewOrder(_ groups: [PhotoGroup]) -> [PhotoGroup] {
-        groups.enumerated().sorted { a, b in
-            let left = a.element.clearable.count
-            let right = b.element.clearable.count
-            if left != right { return left > right }
-            let leftBytes = a.element.clearable.bytes
-            let rightBytes = b.element.clearable.bytes
-            if leftBytes != rightBytes { return leftBytes > rightBytes }
-            return a.offset < b.offset
+    /// How far the review of similar groups has come. Only groups that were ever worth a decision
+    /// count: lone photos, groups of protected photos and clean-up picks stay out, so the bar
+    /// does not start half full.
+    static func reviewProgress(_ groups: [PhotoGroup]) -> (decided: Int, total: Int) {
+        let similar = groups.filter {
+            $0.cleanup == nil && $0.shots.count > 1 && ($0.reviewed || $0.queuedAt != nil || !$0.clearable.isEmpty)
         }
-        .map(\.element)
+        return (similar.filter { !$0.needsReview }.count, similar.count)
+    }
+
+    static func reviewOrder(_ groups: [PhotoGroup]) -> [PhotoGroup] {
+        // The keys are worked out once per group, not in every comparison.
+        groups.enumerated()
+            .map {
+                (
+                    offset: $0.offset, group: $0.element, count: $0.element.clearable.count,
+                    bytes: $0.element.clearable.bytes
+                )
+            }
+            .sorted { a, b in
+                if a.count != b.count { return a.count > b.count }
+                if a.bytes != b.bytes { return a.bytes > b.bytes }
+                return a.offset < b.offset
+            }
+            .map(\.group)
     }
 }
 enum PhotoGrouping {
@@ -217,7 +238,7 @@ enum CleanupKind: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .screenshots: "iphone"
         case .videos: "video"
-        case .lowQuality: "camera.metering.unknown"
+        case .lowQuality: "camera.aperture"
         }
     }
     /// Shown at the top of the section.
@@ -231,7 +252,6 @@ enum CleanupKind: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
     /// Low-quality photos are mostly accidental, so they start selected; the others start empty.
-    var selectsAll: Bool { self == .lowQuality }
 }
 
 /// Finds photos so blurry or dark that hardly anyone would keep them. Two signals must agree:
@@ -247,6 +267,16 @@ enum LowQuality {
             let score = quality.aesthetics
         else { return false }
         return score <= aesthetics && (quality.sharpness < sharpness || quality.exposure < exposure)
+    }
+
+    /// Why a photo is in the section, under its thumbnail, so nothing is cleared on trust alone.
+    static func reason(_ shot: Shot) -> String? {
+        guard isPoor(shot), let quality = shot.features?.quality else { return nil }
+        switch (quality.sharpness < sharpness, quality.exposure < exposure) {
+        case (true, true): return "Blurry and dark"
+        case (true, false): return "Very blurry"
+        default: return "Very dark"
+        }
     }
 }
 struct PendingDeletion: Codable, Sendable {
@@ -267,6 +297,27 @@ struct DeletionSummary: Identifiable, Sendable, Equatable {
     let bytes: Int64
     let demo: Bool
 }
+/// The last finished scan, saved so a returning person sees what it found without scanning again.
+struct ScanRecord: Codable, Sendable, Equatable {
+    let date: Date
+    /// Photos and videos the scan covered.
+    let items: Int
+    /// Items read for the first time, or again because they changed.
+    let new: Int
+    /// Items Photos could not give, such as originals that failed to download from iCloud.
+    let skipped: Int
+
+    /// One line under the Library title, such as "Checked 2 hours ago · 12 new".
+    func statusText(now: Date = Date()) -> String {
+        let when =
+            now.timeIntervalSince(date) < 60
+            ? "just now" : date.formatted(.relative(presentation: .named, unitsStyle: .wide))
+        var text = "Checked \(when) · " + (new == 0 ? "nothing new" : "\(new.formatted()) new")
+        if skipped > 0 { text += " · \(skipped.formatted()) could not be read" }
+        return text
+    }
+}
+
 struct SavedLibrary: Codable, Sendable {
     var groups: [PhotoGroup]
     /// Deletions sent to Photos and not yet confirmed, one per group.
@@ -278,12 +329,15 @@ struct SavedLibrary: Codable, Sendable {
     var groupedCount: Int? = nil
     /// Photos a paused scan has not read yet. Nil before this was saved.
     var unscanned: Int? = nil
+    /// The last finished scan. Nil before this was saved.
+    var lastScan: ScanRecord? = nil
 
     init(
         groups: [PhotoGroup], pending: PendingDeletion? = nil, journal: [PendingDeletion] = [],
         cleared: ClearedTotals = ClearedTotals(), keptInCleanup: Set<String> = [], groupedCount: Int? = nil,
-        unscanned: Int? = nil
+        unscanned: Int? = nil, lastScan: ScanRecord? = nil
     ) {
+        self.lastScan = lastScan
         self.groupedCount = groupedCount
         self.unscanned = unscanned
         self.groups = groups
@@ -293,7 +347,7 @@ struct SavedLibrary: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case groups, journal, pending, cleared, keptInCleanup, groupedCount, unscanned
+        case groups, journal, pending, cleared, keptInCleanup, groupedCount, unscanned, lastScan
     }
 
     init(from decoder: Decoder) throws {
@@ -307,6 +361,7 @@ struct SavedLibrary: Codable, Sendable {
         keptInCleanup = try container.decodeIfPresent(Set<String>.self, forKey: .keptInCleanup) ?? []
         groupedCount = try container.decodeIfPresent(Int.self, forKey: .groupedCount)
         unscanned = try container.decodeIfPresent(Int.self, forKey: .unscanned)
+        lastScan = try container.decodeIfPresent(ScanRecord.self, forKey: .lastScan)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -317,6 +372,7 @@ struct SavedLibrary: Codable, Sendable {
         try container.encode(keptInCleanup, forKey: .keptInCleanup)
         try container.encodeIfPresent(groupedCount, forKey: .groupedCount)
         try container.encodeIfPresent(unscanned, forKey: .unscanned)
+        try container.encodeIfPresent(lastScan, forKey: .lastScan)
     }
 }
 /// Every photo from the last scan, including ones with no match, so a new similarity
@@ -375,5 +431,22 @@ extension PhotoGroup {
             return date.formatted(style.weekday(.abbreviated))
         }
         return date.formatted(style.year())
+    }
+}
+
+/// The word for a set of photos and videos, so a label never calls a video a photo: "photos",
+/// "videos", or "items" when there are both.
+enum MediaNoun {
+    static func noun(_ shots: [Shot]) -> String {
+        let videos = shots.filter(\.isVideo).count
+        let one = shots.count == 1
+        if videos == 0 { return one ? "photo" : "photos" }
+        if videos == shots.count { return one ? "video" : "videos" }
+        return "items"
+    }
+
+    /// "3 photos", "1 video", "5 items".
+    static func count(_ shots: [Shot]) -> String {
+        "\(shots.count.formatted()) \(noun(shots))"
     }
 }

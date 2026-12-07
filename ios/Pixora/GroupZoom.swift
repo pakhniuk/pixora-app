@@ -10,17 +10,29 @@ struct GroupZoomView: View {
     /// Compare's marks, so a photo kept here is kept there too, before the group is saved.
     let isKept: (Shot) -> Bool
     let toggle: (Shot) -> Void
+    /// Told which photo is shown, so Compare opens on it when Zoom closes.
+    let onShow: (String) -> Void
     @State private var index: Int
+    /// Only the shown photo and its neighbours: a burst of 60 full-size images would hold
+    /// hundreds of megabytes.
     @State private var images: [String: UIImage] = [:]
+    /// Photos Photos could not give, for example in iCloud while offline. They offer Try again.
+    @State private var failed: Set<String> = []
+    @State private var retries = 0
     @State private var scale: CGFloat = 1
     @State private var baseScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var baseOffset: CGSize = .zero
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(groupID: String, startAt index: Int, isKept: @escaping (Shot) -> Bool, toggle: @escaping (Shot) -> Void) {
+    init(
+        groupID: String, startAt index: Int, isKept: @escaping (Shot) -> Bool, toggle: @escaping (Shot) -> Void,
+        onShow: @escaping (String) -> Void = { _ in }
+    ) {
         self.isKept = isKept
         self.toggle = toggle
+        self.onShow = onShow
         self.groupID = groupID
         _index = State(initialValue: index)
     }
@@ -29,8 +41,8 @@ struct GroupZoomView: View {
 
     var body: some View {
         NavigationStack {
-            if let group, !group.shots.isEmpty {
-                let shot = group.shots[min(index, group.shots.count - 1)]
+            if let group, !group.suggestedFirst.isEmpty {
+                let shot = group.suggestedFirst[min(index, group.suggestedFirst.count - 1)]
                 content(group, shot)
             } else {
                 Color.studioDark.ignoresSafeArea().onAppear { dismiss() }
@@ -42,11 +54,11 @@ struct GroupZoomView: View {
         VStack(spacing: 0) {
             AdaptiveStack(spacing: 8) {
                 Button(scale > 1 ? "Fit" : "Zoom in") {
-                    withAnimation { toggleZoom() }
+                    withAnimation(motion) { toggleZoom() }
                 }
                 .buttonStyle(StudioPillButton(onDark: true))
                 .accessibilityIdentifier("studio-zoom-toggle")
-                Text("\(index + 1) of \(group.shots.count)")
+                Text("\(index + 1) of \(group.suggestedFirst.count)")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.studioMuted)
                     .frame(maxWidth: .infinity)
@@ -60,18 +72,36 @@ struct GroupZoomView: View {
                 Color.studioDark
                 if let image = images[shot.id] {
                     Image(uiImage: image).resizable().scaledToFit().scaleEffect(scale).offset(offset)
-                        .accessibilityLabel("\(shot.label), photo \(index + 1) of \(group.shots.count)")
+                        .accessibilityLabel("\(shot.label), photo \(index + 1) of \(group.suggestedFirst.count)")
+                        .accessibilityAction(named: "Next photo") { show(index + 1, in: group) }
+                        .accessibilityAction(named: "Previous photo") { show(index - 1, in: group) }
                         .accessibilityIdentifier("zoom-photo")
+                } else if failed.contains(shot.id) {
+                    VStack(spacing: 12) {
+                        Text("This photo could not be loaded. If it is in iCloud, check your connection.")
+                            .font(.subheadline).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Try again") {
+                            failed.remove(shot.id)
+                            retries += 1
+                        }
+                        .buttonStyle(StudioPillButton(onDark: true))
+                        .accessibilityIdentifier("zoom-retry")
+                    }
+                    .padding(24)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("zoom-failed")
                 } else {
                     ProgressView().tint(.white)
+                        .accessibilityLabel("Loading photo")
                 }
-                if group.shots.count > 1 {
+                if group.suggestedFirst.count > 1 {
                     HStack {
                         arrow("chevron.left", label: "Previous photo") { show(index - 1, in: group) }
                             .opacity(index > 0 ? 1 : 0)
                         Spacer()
                         arrow("chevron.right", label: "Next photo") { show(index + 1, in: group) }
-                            .opacity(index < group.shots.count - 1 ? 1 : 0)
+                            .opacity(index < group.suggestedFirst.count - 1 ? 1 : 0)
                     }.padding(.horizontal, 8)
                 }
             }
@@ -79,7 +109,7 @@ struct GroupZoomView: View {
             .contentShape(Rectangle())
             .gesture(gestures(group))
             .onTapGesture(count: 2) {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                     toggleZoom()
                 }
             }
@@ -88,15 +118,18 @@ struct GroupZoomView: View {
         .foregroundStyle(Color.paper)
         .background(Color.studioDark.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: shot.id) { await load(around: index, in: group) }
+        .task(id: "\(shot.id)/\(retries)") { await load(around: index, in: group) }
+        .onChange(of: shot.id, initial: true) { _, id in onShow(id) }
     }
+
+    private var motion: Animation? { reduceMotion ? nil : .default }
 
     private func controls(_ group: PhotoGroup, _ shot: Shot) -> some View {
         VStack(spacing: 12) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(Array(group.shots.enumerated()), id: \.element.id) { position, item in
+                        ForEach(Array(group.suggestedFirst.enumerated()), id: \.element.id) { position, item in
                             Button {
                                 show(position, in: group)
                             } label: {
@@ -119,7 +152,7 @@ struct GroupZoomView: View {
                         }
                     }.padding(.horizontal, 16).padding(.vertical, 2)
                 }
-                .onChange(of: index) { _, value in withAnimation { reader.scrollTo(value, anchor: .center) } }
+                .onChange(of: index) { _, value in withAnimation(motion) { reader.scrollTo(value, anchor: .center) } }
             }
             Button {
                 toggle(shot)
@@ -184,7 +217,7 @@ struct GroupZoomView: View {
     }
 
     private func show(_ position: Int, in group: PhotoGroup) {
-        guard group.shots.indices.contains(position) else { return }
+        guard group.suggestedFirst.indices.contains(position) else { return }
         index = position
     }
 
@@ -204,14 +237,26 @@ struct GroupZoomView: View {
         }
     }
 
-    /// Loads the shown photo first, then its neighbours, so switching is instant.
+    /// Loads the shown photo first, then its neighbours, so switching is instant. Photos
+    /// further away are let go, so memory stays the same however long the group is.
     private func load(around position: Int, in group: PhotoGroup) async {
-        for offset in [0, 1, -1] {
-            let index = position + offset
-            guard group.shots.indices.contains(index) else { continue }
-            let shot = group.shots[index]
-            if images[shot.id] == nil, let image = await image(for: shot) { images[shot.id] = image }
+        let window = Self.window(around: position, count: group.suggestedFirst.count)
+        let keep = Set(window.map { group.suggestedFirst[$0].id })
+        images = images.filter { keep.contains($0.key) }
+        for index in window {
+            let shot = group.suggestedFirst[index]
+            guard images[shot.id] == nil, !failed.contains(shot.id) else { continue }
+            if let image = await image(for: shot) {
+                images[shot.id] = image
+            } else if !Task.isCancelled {
+                failed.insert(shot.id)
+            }
         }
+    }
+
+    /// The shown photo first, then the next and the previous one.
+    static func window(around position: Int, count: Int) -> [Int] {
+        [position, position + 1, position - 1].filter { (0..<count).contains($0) }
     }
 
     /// A 2,048-pixel image from Photos, or the bundled image for demo photos.

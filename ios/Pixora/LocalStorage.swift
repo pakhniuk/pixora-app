@@ -157,7 +157,7 @@ struct PreviewImage: View {
         .accessibilityLabel(shot.protection.map { "\(shot.label), \($0)" } ?? shot.label)
         .accessibilityAddTraits(.isImage)
         .task(id: key) {
-            let result = await store.previews.image(for: shot)
+            let result = await Timing.measure("Preview image") { await store.previews.image(for: shot) }
             loaded = (key, result)
         }
     }

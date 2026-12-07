@@ -8,6 +8,7 @@ struct OnboardingView: View {
     let finish: (Finish) -> Void
     @State private var page = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private struct Page {
         let photo: String
@@ -131,14 +132,28 @@ struct OnboardingView: View {
     /// The page fits the screen whole where it can: on a shorter screen the photo gets smaller
     /// first, and only text too large for any photo size scrolls.
     private func pageView(_ page: Page) -> some View {
-        ViewThatFits(in: .vertical) {
-            pageContent(page, photo: 176)
-            pageContent(page, photo: 120)
-            pageContent(page, photo: 84)
-            ScrollView { pageContent(page, photo: 120) }
-                .scrollBounceBehavior(.basedOnSize)
+        // The photo gives way to the text: it shrinks on short screens and with larger text, and
+        // the page scrolls only when even the smallest photo leaves too little room. Chosen from
+        // the height and text size, not by trying layouts, so the audit sees the text grow.
+        GeometryReader { proxy in
+            ScrollView {
+                pageContent(page, photo: Self.photoHeight(available: proxy.size.height, textSize: textSize))
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Room the text of a page takes at the default size, scaled up for larger text.
+    static func photoHeight(available: CGFloat, textSize: DynamicTypeSize) -> CGFloat {
+        let scale: CGFloat =
+            switch textSize {
+            case ...DynamicTypeSize.large: 1
+            case .xLarge: 1.1
+            case .xxLarge: 1.2
+            case .xxxLarge: 1.3
+            default: 1.9
+            }
+        return min(176, max(84, available - 400 * scale))
     }
 
     private func pageContent(_ page: Page, photo: CGFloat) -> some View {

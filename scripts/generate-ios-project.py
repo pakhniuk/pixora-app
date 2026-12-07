@@ -29,7 +29,9 @@ sources = [file(p.name, p.name, 'sourcecode.swift') for p in swift]
 assets = file('Assets', 'Assets.xcassets', 'folder.assetcatalog')
 demo = [file('Demo' + p.name, 'Demo/' + p.name, 'image.jpeg') for p in sorted((root / 'Pixora/Demo').glob('*.jpg'))]
 info = file('Info', 'Info.plist', 'text.plist.xml')
-app_group = group('PixoraFiles', sources + [assets, info] + demo, 'Pixora')
+# Apple requires the reasons for UserDefaults and what the beta's usage numbers collect.
+privacy = file('Privacy', 'PrivacyInfo.xcprivacy', 'text.xml')
+app_group = group('PixoraFiles', sources + [assets, info, privacy] + demo, 'Pixora')
 test_file = file('TestSwift', 'PixoraUITests.swift', 'sourcecode.swift')
 test_group = group('Tests', [test_file], 'PixoraUITests')
 app_product = file('AppProduct', 'Pixora.app', 'wrapper.application', 'BUILT_PRODUCTS_DIR')
@@ -49,19 +51,19 @@ grdb_build = obj('GRDBBuild', {'isa': 'PBXBuildFile', 'productRef': grdb_product
 telemetry_package = obj('TelemetryPackage', {'isa': 'XCRemoteSwiftPackageReference', 'repositoryURL': 'https://github.com/TelemetryDeck/SwiftSDK', 'requirement': {'kind': 'upToNextMajorVersion', 'minimumVersion': '2.0.0'}})
 telemetry_product = obj('TelemetryProduct', {'isa': 'XCSwiftPackageProductDependency', 'package': telemetry_package, 'productName': 'TelemetryDeck'})
 telemetry_build = obj('TelemetryBuild', {'isa': 'PBXBuildFile', 'productRef': telemetry_product})
-app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', TELEMETRYDECK_APP_ID='C7F06094-526E-41A8-993F-906AD7079A62', TELEMETRYDECK_NAMESPACE='com.pixoraapp', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor',
+app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.pixoraapp.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', TELEMETRYDECK_APP_ID='C7F06094-526E-41A8-993F-906AD7079A62', TELEMETRYDECK_NAMESPACE='com.pixoraapp', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor',
     # PhotosUI only adds methods to PHPhotoLibrary, which Swift does not link on its own; without this
     # the limited-library picker crashes with an unrecognized selector.
     OTHER_LDFLAGS=['$(inherited)', '-framework', 'PhotosUI'])
-app = obj('AppTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('App', app_settings), 'buildPhases': [phase('AppSources', 'PBXSourcesBuildPhase', [build('Source'+p.name, r) for p, r in zip(swift, sources)]), phase('Frameworks', 'PBXFrameworksBuildPhase', [grdb_build, telemetry_build]), phase('Resources', 'PBXResourcesBuildPhase', [build('Resource'+r, r) for r in [assets]+demo])], 'buildRules': [], 'dependencies': [], 'packageProductDependencies': [grdb_product, telemetry_product], 'name': 'Pixora', 'productName': 'Pixora', 'productReference': app_product, 'productType': 'com.apple.product-type.application'})
+app = obj('AppTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('App', app_settings), 'buildPhases': [phase('AppSources', 'PBXSourcesBuildPhase', [build('Source'+p.name, r) for p, r in zip(swift, sources)]), phase('Frameworks', 'PBXFrameworksBuildPhase', [grdb_build, telemetry_build]), phase('Resources', 'PBXResourcesBuildPhase', [build('Resource'+r, r) for r in [assets, privacy]+demo])], 'buildRules': [], 'dependencies': [], 'packageProductDependencies': [grdb_product, telemetry_product], 'name': 'Pixora', 'productName': 'Pixora', 'productReference': app_product, 'productType': 'com.apple.product-type.application'})
 project_id = ident('Project')
 proxy = obj('Proxy', {'isa': 'PBXContainerItemProxy', 'containerPortal': project_id, 'proxyType': 1, 'remoteGlobalIDString': app, 'remoteInfo': 'Pixora'})
 dependency = obj('TestDependency', {'isa': 'PBXTargetDependency', 'target': app, 'targetProxy': proxy})
-test_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora.uitests', PRODUCT_NAME='$(TARGET_NAME)', GENERATE_INFOPLIST_FILE='YES', TEST_TARGET_NAME='Pixora')
+test_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.pixoraapp.pixora.uitests', PRODUCT_NAME='$(TARGET_NAME)', GENERATE_INFOPLIST_FILE='YES', TEST_TARGET_NAME='Pixora')
 tests = obj('TestTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('Tests', test_settings), 'buildPhases': [phase('TestSources', 'PBXSourcesBuildPhase', [build('TestBuild', test_file)]), phase('TestFrameworks', 'PBXFrameworksBuildPhase', []), phase('TestResources', 'PBXResourcesBuildPhase', [])], 'buildRules': [], 'dependencies': [dependency], 'name': 'PixoraUITests', 'productName': 'PixoraUITests', 'productReference': test_product, 'productType': 'com.apple.product-type.bundle.ui-testing'})
 unit_proxy = obj('UnitProxy', {'isa': 'PBXContainerItemProxy', 'containerPortal': project_id, 'proxyType': 1, 'remoteGlobalIDString': app, 'remoteInfo': 'Pixora'})
 unit_dependency = obj('UnitDependency', {'isa': 'PBXTargetDependency', 'target': app, 'targetProxy': unit_proxy})
-unit_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.example.pixora.unittests', PRODUCT_NAME='$(TARGET_NAME)', GENERATE_INFOPLIST_FILE='YES', TEST_HOST='$(BUILT_PRODUCTS_DIR)/Pixora.app/Pixora', BUNDLE_LOADER='$(TEST_HOST)')
+unit_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.pixoraapp.pixora.unittests', PRODUCT_NAME='$(TARGET_NAME)', GENERATE_INFOPLIST_FILE='YES', TEST_HOST='$(BUILT_PRODUCTS_DIR)/Pixora.app/Pixora', BUNDLE_LOADER='$(TEST_HOST)')
 unit_tests = obj('UnitTarget', {'isa': 'PBXNativeTarget', 'buildConfigurationList': configs('UnitConfig', unit_settings), 'buildPhases': [phase('UnitSources', 'PBXSourcesBuildPhase', [build('UnitBuild' + p.name, r) for p, r in zip(unit_swift, unit_sources)]), phase('UnitFrameworks', 'PBXFrameworksBuildPhase', []), phase('UnitResources', 'PBXResourcesBuildPhase', [])], 'buildRules': [], 'dependencies': [unit_dependency], 'name': 'PixoraTests', 'productName': 'PixoraTests', 'productReference': unit_product, 'productType': 'com.apple.product-type.bundle.unit-test'})
 obj('Project', {'isa': 'PBXProject', 'attributes': {'LastUpgradeCheck': '2630', 'TargetAttributes': {app: {'CreatedOnToolsVersion': '26.3'}, tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}, unit_tests: {'CreatedOnToolsVersion': '26.3', 'TestTargetID': app}}}, 'buildConfigurationList': configs('Project', base), 'compatibilityVersion': 'Xcode 14.0', 'developmentRegion': 'en', 'knownRegions': ['en', 'Base'], 'mainGroup': main, 'productRefGroup': products, 'projectDirPath': '', 'projectRoot': '', 'packageReferences': [grdb_package, telemetry_package], 'targets': [app, tests, unit_tests]})
 project = root / 'Pixora.xcodeproj'; project.mkdir(exist_ok=True)

@@ -35,11 +35,19 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var store: LibraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     @StateObject private var deck = FlightDeck()
     /// While the Ready to clear line is on screen, the tray in the header drops its number.
     @Environment(\.openURL) private var openURL
     @State private var showingQueue = false
-    @State private var showingCleanup = false
+    @State private var presentedScanCompletion: UUID?
+    private var isFinishingScan: Bool {
+        !reduceMotion && store.scanCompletion != nil && store.scanCompletion != presentedScanCompletion
+    }
+    /// Screens pushed from Home's Library card: the similar groups and each clean-up section.
+    /// The visible height under the header, so the scan card can sit in the middle.
+    @State private var homeHeight: CGFloat = 0
+    @State private var path: [HomeRoute] = []
     /// Choices made in the list and in Compare, per group, until the group is saved.
     @State private var drafts: [String: CompareDraft] = [:]
     // Off until the person agrees: photos must not reach a third-party AI without consent
@@ -62,7 +70,7 @@ struct RootView: View {
         if usageOfferClosed { return false }
         if arguments.contains("--ui-test-usage-offer") { return true }
         if arguments.contains("--demo") || arguments.contains("--ui-test-seed")
-            || arguments.contains("--ui-test-scanning")
+            || arguments.contains("--ui-test-scanning") || arguments.contains("--ui-test-empty")
         {
             return false
         }
@@ -74,13 +82,15 @@ struct RootView: View {
         if alertsOfferClosed { return false }
         if arguments.contains("--ui-test-alerts-offer") { return true }
         if arguments.contains("--demo") || arguments.contains("--ui-test-seed")
-            || arguments.contains("--ui-test-scanning")
+            || arguments.contains("--ui-test-scanning") || arguments.contains("--ui-test-empty")
         {
             return false
         }
         return !alertsAnswered && store.cleared.photos > 0 && !NewPhotoCheck.enabled
     }
     @State private var homeList = HomeList.review
+    /// How many group cards Similar photos lists; Show more adds the next page.
+    @State private var shownGroups = GroupPage.size
     @AppStorage("onboarded") private var onboarded = false
     @State private var onboardingClosed = false
     /// Shown once. UI tests start on Home unless they ask for the onboarding.
@@ -89,7 +99,7 @@ struct RootView: View {
         if onboardingClosed { return false }
         if arguments.contains("--onboarding") { return true }
         return !onboarded && !arguments.contains("--demo") && !arguments.contains("--ui-test-seed")
-            && !arguments.contains("--ui-test-scanning")
+            && !arguments.contains("--ui-test-scanning") && !arguments.contains("--ui-test-empty")
     }
     static var defaultBackend: String {
         #if targetEnvironment(simulator)
@@ -104,10 +114,35 @@ struct RootView: View {
             if let group = store.current {
                 GroupCompareView(group: group, draft: draft(for: group)) { showingQueue = true }
                     .id(group.id)
+                    // Compare rises out of the list and settles back into it, instead of a cut
+                    // from the light library to the dark screen.
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)), removal: .opacity))
             } else {
-                home
+                // A stack, so the system back gesture works; the path survives Compare, which
+                // replaces it while open, so leaving Compare returns to the same screen.
+                NavigationStack(path: $path) {
+                    home
+                        .navigationTitle("Library")
+                        .toolbar(.hidden, for: .navigationBar)
+                        .navigationDestination(for: HomeRoute.self) { route in
+                            switch route {
+                            case .similar: similarScreen
+                            case .cleanup(let kind): CleanupView(kind: kind)
+                            }
+                        }
+                }
             }
             FlightLayer()
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: store.current == nil)
+        .task(id: store.scanCompletion) {
+            guard let completion = store.scanCompletion else { return }
+            if !reduceMotion {
+                do {
+                    try await Task.sleep(for: ScanTileGrid.remaining(at: Date(), since: store.scanStartedAt))
+                } catch { return }
+            }
+            presentedScanCompletion = completion
         }
         .environmentObject(deck)
         .foregroundStyle(Color.ink)
@@ -115,9 +150,6 @@ struct RootView: View {
         // A light tap when photos move to Ready to clear, from a card, Compare or Clean up.
         .sensoryFeedback(.success, trigger: store.queuedGroups.reduce(0) { $0 + $1.extras.count }) { old, new in
             new > old
-        }
-        .sheet(isPresented: $showingCleanup) {
-            StudioCleanupLibrary().preferredColorScheme(.light)
         }
         .sheet(isPresented: $showingQueue) {
             QueuedListView().tint(.ink).preferredColorScheme(.light)
@@ -167,20 +199,37 @@ struct RootView: View {
     @ViewBuilder private var home: some View {
         let scroll = ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if store.scanning {
+                if store.scanning || isFinishingScan {
                     StudioScanCard(
                         activity: store.activity ?? "Preparing your library",
                         progress: store.scanProgress,
                         isPausing: store.pausing,
+                        isFinishing: isFinishingScan,
+                        animationStartedAt: store.scanStartedAt,
                         pause: store.pauseScan
                     )
+                    // Centred in the screen rather than pinned to the top with empty space below.
+                    .frame(maxWidth: .infinity, minHeight: max(0, homeHeight - 72), alignment: .center)
+                } else if store.photosAccessDenied && !store.showingDemo {
+                    scanControls
+                } else if store.groups.isEmpty && store.scanned.isEmpty {
+                    ScanInvite(
+                        scan: { store.scan(automatic: Features.ai && automatic, backend: backend, level: level) },
+                        demo: { store.demo() }, disabled: store.deleting)
                 } else {
-                    // Scanning and Clean up stay at the top, so nobody has to scroll past every group.
-                    if store.photosAccessDenied { scanControls } else { listActions }
+                    if store.showingDemo { demoBanner }
+                    libraryHeader
+                    homeNotes
+                    LibraryDashboard(summary: store.summary) {
+                        Timing.mark("Open Similar photos")
+                        path.append(.similar)
+                    } openCleanup: {
+                        path.append(.cleanup($0))
+                    }
+                    if store.summary.totalBytes > 0 { SpaceNote() }
                 }
-                homeResults
-                // Limited access needs its own options; the scan button is already at the top.
-                if store.limited && !store.photosAccessDenied && !store.scanning { scanControls }
+                // Limited access needs its own options below the library.
+                if store.limited && !store.photosAccessDenied && !store.scanning && !isFinishingScan { scanControls }
             }
             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 40)
         }
@@ -188,12 +237,43 @@ struct RootView: View {
             studioHomeHeader
                 .padding(.horizontal, 20).padding(.vertical, 8)
                 .background(Color.paper.ignoresSafeArea(edges: .top))
-            if #available(iOS 26.0, *) {
-                scroll.scrollEdgeEffectHidden()
-            } else {
-                scroll
+            Group {
+                if #available(iOS 26.0, *) {
+                    scroll.scrollEdgeEffectHidden()
+                } else {
+                    scroll
+                }
             }
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { homeHeight = $0 }
         }
+        .background(Color.paper.ignoresSafeArea())
+    }
+
+    /// The similar groups, opened from Home: the cards to review one by one, the finished ones,
+    /// and a button pinned to the bottom that keeps every suggestion at once.
+    @ViewBuilder private var similarScreen: some View {
+        let scroll = ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    StudioHeading("Similar photos", size: 40).accessibilityIdentifier("similar-title")
+                        .onAppear { Timing.mark("Similar photos shown") }
+                    groupsHeader
+                }
+                similarResults
+            }
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
+        }
+        // The system bar, so the back button and the swipe from the edge work as everywhere in
+        // iOS; the tray and Settings sit in it as on Home.
+        scroll
+            .toolbar { similarToolbar }
+            .toolbarBackground(Color.paper, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // One group has its own Keep suggested, so the pinned button shows from two.
+                if homeList == .review && store.pendingGroups.count > 1 { keepAllBar }
+            }
+            .animation(reduceMotion ? nil : .studioSpring, value: store.pendingGroups.isEmpty)
+            .background(Color.paper.ignoresSafeArea())
     }
 
     /// Compare starts from what was set aside in the list; a new draft starts with the suggestion.
@@ -208,8 +288,26 @@ struct RootView: View {
         HStack(spacing: 8) {
             StudioWordmark(identifier: "home-title")
             Spacer()
+            headerButtons(inBar: false)
+        }
+    }
+
+    /// The buttons keep their own chips, so the bar's glass is hidden behind them.
+    @ToolbarContentBuilder private var similarToolbar: some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            ToolbarItem(placement: .topBarTrailing) { headerButtons(inBar: true) }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarTrailing) { headerButtons(inBar: true) }
+        }
+    }
+
+    /// The tray and Settings, in Home's header and in the bar of the similar groups.
+    private func headerButtons(inBar: Bool) -> some View {
+        HStack(spacing: 8) {
             StudioQueueButton(
                 count: store.queuedGroups.reduce(0) { $0 + $1.extras.count },
+                // The similar groups show the count in their Ready to clear line instead.
+                showsCount: !inBar,
                 identifier: "studio-open-queue"
             ) {
                 showingQueue = true
@@ -226,18 +324,6 @@ struct RootView: View {
                 Image(systemName: "gearshape").tapTarget(width: 44).background(Color.studioChip, in: Circle())
             }.accessibilityLabel("Settings")
         }.buttonStyle(.plain)
-    }
-
-    /// Home's top row: scan (or continue a paused scan) and Clean up.
-    @ViewBuilder private var listActions: some View {
-        if store.showingDemo {
-            VStack(spacing: 8) {
-                demoBanner
-                cleanupButton
-            }
-        } else {
-            libraryActions
-        }
     }
 
     /// In the demo, Home says so first, and its one main button leads to the person's own photos,
@@ -265,40 +351,68 @@ struct RootView: View {
         .background(Color.soft, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private var libraryActions: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            AdaptiveStack(spacing: 8) {
-                // One main button per screen: scanning leads only before there is anything to review.
-                if store.groups.isEmpty && store.scanned.isEmpty {
-                    scanButton.buttonStyle(PrimaryButton())
-                } else if store.unscanned > 0 {
-                    // A paused scan is the next step, so it stands out beside Clean up at the same height.
-                    scanButton.buttonStyle(StudioPillButton(prominent: true))
-                } else {
-                    scanButton.buttonStyle(StudioPillButton())
+    /// The Library title with how many photos were read, beside the scan button. In the demo
+    /// the banner above leads to the person's own photos instead.
+    private var libraryHeader: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // A paused scan gets its own row below, so the title stands alone. Otherwise the quiet
+            // Check new photos pill sits beside it. Chosen by text size, not by what fits, so the
+            // accessibility audit sees one layout.
+            if store.showingDemo || store.unscanned > 0 {
+                libraryTitle
+            } else if textSize >= .xxLarge {
+                VStack(alignment: .leading, spacing: 12) {
+                    libraryTitle
+                    scanButton
                 }
-                cleanupButton
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    libraryTitle
+                    Spacer(minLength: 0)
+                    scanButton.fixedSize()
+                }
             }
-            if store.unscanned > 0 {
-                Text(
-                    "\(store.unscanned.formatted()) \(store.unscanned == 1 ? "photo" : "photos") left. Best on Wi-Fi, while charging."
-                )
-                // Larger and darker than a caption: how much is left decides whether to continue now.
-                .font(.footnote.weight(.medium)).foregroundStyle(Color.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("scan-paused")
-            }
+            if store.unscanned > 0 && !store.showingDemo { continueRow }
         }
     }
 
-    private var cleanupButton: some View {
-        Button {
-            showingCleanup = true
-        } label: {
-            Label("Clean up", systemImage: "square.3.layers.3d").oneLine().frame(maxWidth: .infinity)
+    private var libraryTitle: some View {
+        let summary = store.summary
+        return VStack(alignment: .leading, spacing: 2) {
+            StudioHeading("Library", size: 40).accessibilityIdentifier("library-title")
+            Text("\(summary.scannedText) \(store.showingDemo ? "in the demo" : "scanned")")
+                .font(.subheadline).foregroundStyle(Color.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("library-photo-count")
+            // What the last scan found, so a returning person knows whether anything changed.
+            if !store.showingDemo, let record = store.lastScanRecord {
+                Text(record.statusText())
+                    .font(.footnote).foregroundStyle(Color.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("last-scan-status")
+            }
         }
-        .buttonStyle(StudioPillButton())
-        .accessibilityIdentifier("studio-open-cleanup")
+        .layoutPriority(1)
+    }
+
+    /// A paused scan as one row: how much is left, when it is best to go on, and the button.
+    private var continueRow: some View {
+        AdaptiveStack(spacing: 12) {
+            // The count in ink, since it decides whether to continue now; the advice stays quiet.
+            (Text("\(store.unscanned.formatted()) \(store.unscanned == 1 ? "photo" : "photos") left.")
+                .fontWeight(.semibold).foregroundStyle(Color.ink)
+                + Text(" Best on Wi-Fi, while charging.").foregroundStyle(Color.muted))
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("scan-paused")
+            Spacer(minLength: 0)
+            // Its own width beside the text; stacked at the largest sizes it takes the row's width,
+            // since a fixed one-line label there was wider than the screen.
+            if textSize.isAccessibilitySize { scanButton } else { scanButton.fixedSize() }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.soft, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var scanButton: some View {
@@ -325,6 +439,8 @@ struct RootView: View {
             }
             .oneLine().frame(maxWidth: .infinity)
         }
+        // A paused scan is the next step, so it stands out; otherwise it is a quiet pill.
+        .buttonStyle(StudioPillButton(prominent: store.unscanned > 0))
         .disabled(store.scanning || store.deleting)
         .accessibilityIdentifier("scan-photos")
     }
@@ -344,6 +460,14 @@ struct RootView: View {
                 }
                 .buttonStyle(PrimaryButton())
                 .accessibilityIdentifier("studio-open-photos-settings")
+                // The demo needs no access, so nobody is stuck here before seeing what Pixora does.
+                // Offered only before any real review: the demo replaces the groups.
+                if !store.hasRealProgress {
+                    Button("Try the demo") { store.demo() }
+                        .buttonStyle(StudioPillButton()).frame(maxWidth: .infinity)
+                        .disabled(store.deleting)
+                        .accessibilityIdentifier("studio-access-off-demo")
+                }
             } else {
                 scanOptions
             }
@@ -402,91 +526,102 @@ struct RootView: View {
         }
     }
 
-    private var homeResults: some View {
+    /// What waits above the Library card: a scan still reading, photos in Ready to clear and
+    /// the one-time offers.
+    @ViewBuilder private var homeNotes: some View {
+        if let summary = store.lastScan, developerTools {
+            Text(summary.text).font(.caption).foregroundStyle(Color.muted).accessibilityIdentifier("last-scan")
+        }
+        if let activity = store.activity {
+            AdaptiveStack(spacing: 8) {
+                ProgressView().accessibilityHidden(true)
+                Text(activity).font(.subheadline)
+                Spacer(minLength: 0)
+                Button {
+                    store.pause()
+                } label: {
+                    Text("Pause").tapTarget(width: 44)
+                }.disabled(store.pausing).accessibilityIdentifier("pause-scan")
+            }
+            .padding(12).background(Color.soft, in: RoundedRectangle(cornerRadius: 16))
+        }
+        if !store.queuedGroups.isEmpty {
+            QueuedRow { showingQueue = true }
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+        if showsUsageOffer { UsageSharingCard { usageOfferClosed = true } }
+        if showsAlertsOffer { NewPhotoAlertsCard { alertsOfferClosed = true } }
+    }
+
+    private var similarResults: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let summary = store.lastScan, !store.scanning, developerTools {
-                Text(summary.text).font(.caption).foregroundStyle(Color.muted).accessibilityIdentifier("last-scan")
+            if !store.queuedGroups.isEmpty {
+                QueuedRow { showingQueue = true }
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if let activity = store.activity, !store.scanning {
-                AdaptiveStack(spacing: 8) {
-                    ProgressView().accessibilityHidden(true)
-                    Text(activity).font(.subheadline)
-                    Spacer(minLength: 0)
-                    Button {
-                        store.pause()
-                    } label: {
-                        Text("Pause").tapTarget(width: 44)
-                    }.disabled(store.pausing).accessibilityIdentifier("pause-scan")
-                }
-                .padding(12).background(Color.soft, in: RoundedRectangle(cornerRadius: 16))
+            if !store.groups.isEmpty {
+                // Decided groups live in Ready to clear, so this lists only what to review and what is done.
+                StudioTabs(
+                    tabs: [
+                        (HomeList.review, "To review", store.pendingGroups.count, "home-list-review"),
+                        (HomeList.done, "Done", store.doneGroups.count, "home-list-done"),
+                    ], selection: $homeList)
             }
-            if !store.scanning {
-                if !store.queuedGroups.isEmpty {
-                    QueuedRow { showingQueue = true }
-                        .transition(.move(edge: .top).combined(with: .opacity))
+            if homeList != .review && !store.groups.isEmpty {
+                GroupStatusList()
+            } else if store.groups.isEmpty && !store.scanned.isEmpty {
+                ScannedPhotosView(shots: store.scanned.filter(\.groupable), level: level) {
+                    settingsStartsAtSimilarity = true
+                    settings = true
                 }
-                if showsUsageOffer { UsageSharingCard { usageOfferClosed = true } }
-                if showsAlertsOffer { NewPhotoAlertsCard { alertsOfferClosed = true } }
-                if !store.groups.isEmpty {
-                    // Decided groups live in Ready to clear, so Home lists only what to review and what is done.
-                    StudioTabs(
-                        tabs: [
-                            (HomeList.review, "To review", store.pendingGroups.count, "home-list-review"),
-                            (HomeList.done, "Done", store.doneGroups.count, "home-list-done"),
-                        ], selection: $homeList)
+            } else if store.groups.isEmpty {
+                Button("Try the demo") { store.demo() }.buttonStyle(StudioPillButton())
+            } else if store.pendingGroups.isEmpty && !store.queuedGroups.isEmpty {
+                Text("Every group is decided. Delete the photos in Ready to clear when you are ready.")
+                    .foregroundStyle(Color.muted).accessibilityIdentifier("all-decided")
+            } else if store.pendingGroups.isEmpty {
+                StudioState(
+                    symbol: "checkmark", title: "All caught up",
+                    detail: "Your favorites stayed. Go make some new memories.", titleID: "all-caught-up")
+                if store.groups.first?.isDemo == true {
+                    Button("Try the demo again") { store.demo() }.buttonStyle(StudioPillButton())
                 }
-                if homeList != .review && !store.groups.isEmpty {
-                    GroupStatusList()
-                } else if store.groups.isEmpty && !store.scanned.isEmpty {
-                    ScannedPhotosView(shots: store.scanned.filter(\.groupable), level: level) {
-                        settingsStartsAtSimilarity = true
-                        settings = true
-                    }
-                } else if store.groups.isEmpty {
-                    Button("Try the demo") { store.demo() }.buttonStyle(StudioPillButton())
-                } else if store.pendingGroups.isEmpty && !store.queuedGroups.isEmpty {
-                    Text("Every group is decided. Delete the photos in Ready to clear when you are ready.")
-                        .foregroundStyle(Color.muted).accessibilityIdentifier("all-decided")
-                } else if store.pendingGroups.isEmpty {
-                    StudioState(
-                        symbol: "checkmark", title: "All caught up",
-                        detail: "Your favorites stayed. Go make some new memories.", titleID: "all-caught-up")
-                    if store.groups.first?.isDemo == true {
-                        Button("Try the demo again") { store.demo() }.buttonStyle(StudioPillButton())
-                    }
-                } else {
-                    groupsHeader
-                    if Features.ai && store.failureCount > 0 {
-                        Text(
-                            "AI could not compare \(store.failureCount) \(store.failureCount == 1 ? "group" : "groups"). Their picks have not changed."
-                        )
-                        .font(.caption).foregroundStyle(Color.muted).accessibilityIdentifier("ai-failure-count")
-                    }
-                    if Features.ai && !store.analyzing
-                        && store.pendingGroups.contains(where: { !$0.isDemo && $0.shots.count > 1 && $0.ai == nil })
-                    {
-                        Button("Find Best shots with AI") { store.analyze(backend: backend) }.buttonStyle(
-                            PrimaryButton())
-                    }
-                    // A plain stack: at most 30 cards, and every card stays measurable when larger
-                    // text pushes it below the screen edge.
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(Array(store.pendingGroups.prefix(30))) { group in
-                            StudioPendingGroupCard(group: group, draft: draft(for: group)) {
-                                store.currentID = group.id
-                            }
-                            // A decided card folds up while its photos fly to the tray.
-                            .transition(
-                                .asymmetric(
-                                    insertion: .opacity,
-                                    removal: .opacity.combined(with: .scale(scale: 0.94, anchor: .top))))
+            } else {
+                if Features.ai && store.failureCount > 0 {
+                    Text(
+                        "AI could not compare \(store.failureCount) \(store.failureCount == 1 ? "group" : "groups"). Their picks have not changed."
+                    )
+                    .font(.caption).foregroundStyle(Color.muted).accessibilityIdentifier("ai-failure-count")
+                }
+                if Features.ai && !store.analyzing
+                    && store.pendingGroups.contains(where: { !$0.isDemo && $0.shots.count > 1 && $0.ai == nil })
+                {
+                    Button("Find Best shots with AI") { store.analyze(backend: backend) }.buttonStyle(
+                        PrimaryButton())
+                }
+                // A plain stack of one page at a time, so every card stays measurable when larger
+                // text pushes it below the screen edge.
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(Array(store.pendingGroups.prefix(shownGroups))) { group in
+                        StudioPendingGroupCard(group: group, draft: draft(for: group)) {
+                            Timing.mark("Open Compare")
+                            store.currentID = group.id
                         }
+                        // A decided card folds up while its photos fly to the tray.
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity,
+                                removal: .opacity.combined(with: .scale(scale: 0.94, anchor: .top))))
                     }
-                    if store.pendingGroups.count > 30 {
-                        Text("The next groups appear as you finish reviewing.").font(.caption).foregroundStyle(
-                            Color.muted)
+                }
+                let more = GroupPage.more(shown: shownGroups, total: store.pendingGroups.count)
+                if more > 0 {
+                    // A later group is reachable without deciding every group before it.
+                    Button("Show \(more.formatted()) more of \(store.pendingGroups.count.formatted())") {
+                        shownGroups += more
                     }
-                    if store.pendingGroups.count > 1 { keepAllButton }
+                    .buttonStyle(StudioPillButton())
+                    .accessibilityIdentifier("show-more-groups")
                 }
             }
         }
@@ -497,8 +632,7 @@ struct RootView: View {
     /// What the groups free, and, until the first decision, how to move through them. The count
     /// is already on the To review tab, so it is not repeated here.
     @ViewBuilder private var groupsHeader: some View {
-        let total = store.groups.count
-        let decided = total - store.pendingGroups.count
+        let (decided, total) = PhotoGroup.reviewProgress(store.groups)
         let firstTime = store.queuedGroups.isEmpty && store.doneGroups.isEmpty && store.cleared.photos == 0
         VStack(alignment: .leading, spacing: 6) {
             if decided > 0 {
@@ -524,28 +658,50 @@ struct RootView: View {
         }
     }
 
-    /// Keeps every suggestion at once. It sits after the groups, so it does not look like the
-    /// next step for a single group.
-    private var keepAllButton: some View {
+    /// Keeps every suggestion at once, pinned below the groups so it is always in reach. The
+    /// other photos only move to Ready to clear; nothing is deleted until Delete there.
+    /// Photos Keep all suggestions would move to Ready to clear.
+    private var allExtras: Int {
+        store.pendingGroups.map { $0.clearable.filter { [best = $0.bestID] in $0.id != best }.count }.reduce(0, +)
+    }
+
+    private var keepAllBar: some View {
         Button {
             keepingAll = true
         } label: {
-            Label("Keep all suggestions", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
+            // The scope is on the button, and it is sage like each card's Keep suggested, so it
+            // reads as the same action for every group rather than the screen's main one.
+            // At the largest text sizes the count moves to VoiceOver, so the bar stays one line
+            // and never covers the list above it.
+            Label(
+                textSize.isAccessibilitySize
+                    ? "Keep all" : "Keep all suggestions · \(allExtras.formatted()) to clear",
+                systemImage: "checkmark.circle"
+            )
+            .oneLine()
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(StudioPillButton()).disabled(store.deleting)
+        .buttonStyle(StudioPillButton(suggested: true)).disabled(store.deleting)
+        .accessibilityLabel("Keep all suggestions")
+        .accessibilityValue("\(allExtras) to clear")
         .accessibilityIdentifier("keep-all-suggestions")
+        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
+        .background(alignment: .top) {
+            Color.paper.ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) { Divider().overlay(Color.studioChip) }
+        }
         .confirmationDialog(
             "Keep the suggested photo in all \(store.pendingGroups.count) groups?",
             isPresented: $keepingAll, titleVisibility: .visible
         ) {
-            Button("Keep all suggestions") { store.queueAllSuggestions() }
+            // Straight on to Ready to clear, where Delete is, instead of a second trip to the tray.
+            Button("Keep all suggestions") {
+                if store.queueAllSuggestions() > 0 { showingQueue = true }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            let extras = store.pendingGroups.map {
-                $0.clearable.filter { [best = $0.bestID] in $0.id != best }.count
-            }.reduce(0, +)
             Text(
-                "The other \(extras) photos move to Ready to clear. Nothing is deleted until you tap Delete there, and you can put any group back first."
+                "The other \(allExtras) photos move to Ready to clear, which opens next. Nothing is deleted until you tap Delete there, and you can put any group back first."
             )
         }
     }

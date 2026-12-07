@@ -301,4 +301,17 @@ import XCTest
         store.currentID = "lone"
         XCTAssertNil(store.current)
     }
+
+    func testTheLastScanIsKeptAcrossLaunchesAndReadsPlainly() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let record = ScanRecord(date: now.addingTimeInterval(-30), items: 900, new: 0, skipped: 0)
+        XCTAssertEqual(record.statusText(now: now), "Checked just now · nothing new")
+        let found = ScanRecord(date: now.addingTimeInterval(-30), items: 900, new: 12, skipped: 3)
+        XCTAssertEqual(found.statusText(now: now), "Checked just now · 12 new · 3 could not be read")
+        // Saved with the library, and an older save without it still loads.
+        let data = try JSONEncoder().encode(SavedLibrary(groups: [], lastScan: found))
+        XCTAssertEqual(try JSONDecoder().decode(SavedLibrary.self, from: data).lastScan, found)
+        let old = try JSONEncoder().encode(SavedLibrary(groups: []))
+        XCTAssertNil(try JSONDecoder().decode(SavedLibrary.self, from: old).lastScan)
+    }
 }

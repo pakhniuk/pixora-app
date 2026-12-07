@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What is shared, in the words the card and Settings both use, so the promise is the same everywhere.
 private let usageExplanation =
-    "Share a few numbers with the Pixora team: the days you use Pixora, how many scans finish and how many photos you delete. Never photos, names or places."
+    "Share a few numbers with the Pixora team: the days you use Pixora, how many scans finish, how many groups you decide, how many photos you delete, and how long the first clean-up took. Never photos, names or places."
 
 /// Asked once on Home in builds that can send usage numbers. Declining changes nothing else.
 struct UsageSharingCard: View {

@@ -11,6 +11,7 @@ struct StudioSettingsView: View {
     @State private var selectingSimilarity = false
     @State private var clearConfirmation = false
     @State private var demoConfirmation = false
+    @State private var feedbackUnavailable = false
     @State private var calibrating = false
     @State private var choosingBest = false
     @State private var serverToken = ""
@@ -122,10 +123,28 @@ struct StudioSettingsView: View {
         }
     }
 
-    @ViewBuilder private var usage: some View {
-        if UsageStats.available || ProcessInfo.processInfo.arguments.contains("--ui-test-usage-offer") {
-            VStack(alignment: .leading, spacing: 2) {
-                sectionTitle("Beta")
+    /// Every tester can send feedback; usage numbers only when the build can send them.
+    private var usage: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            sectionTitle("Beta")
+            StudioSettingsRow(
+                "Send feedback", detail: "Take a screenshot, then tap Share Beta Feedback", symbol: "bubble.left"
+            ) {
+                // TestFlight keeps the feedback with the build and the tester's device, with nothing
+                // for Pixora to store. Outside TestFlight there is nowhere to send it yet.
+                if let url = URL(string: "itms-beta://") {
+                    openURL(url) { opened in
+                        if !opened { feedbackUnavailable = true }
+                    }
+                }
+            }
+            .accessibilityIdentifier("send-feedback")
+            .alert("Feedback goes through TestFlight", isPresented: $feedbackUnavailable) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Install Pixora from TestFlight to send feedback with a screenshot.")
+            }
+            if UsageStats.available || ProcessInfo.processInfo.arguments.contains("--ui-test-usage-offer") {
                 UsageSharingSetting()
             }
         }

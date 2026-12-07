@@ -8,12 +8,27 @@ struct CompareDraft: Equatable {
     /// photos are never set aside.
     var setAside: Set<String> = []
     var marked: Set<String> = []
+    /// The photo last shown in Compare, so leaving and coming back returns to it.
+    var inspected: String?
+    /// Set when the person cleared every mark in Compare themselves, so coming back keeps that
+    /// choice instead of marking the suggestion again. Setting a photo aside in the list resets it.
+    var emptiedInCompare = false
 
     /// The photos Compare walks through: everything not set aside. When every photo was set
     /// aside, Compare still shows them all, so the person can change their mind.
     static func candidates(_ group: PhotoGroup, setAside: Set<String>) -> [Shot] {
-        let left = group.shots.filter { !setAside.contains($0.id) }
-        return left.isEmpty ? group.shots : left
+        // Suggested first, as on the card, so Compare opens on the first photo of the strip.
+        let left = group.suggestedFirst.filter { !setAside.contains($0.id) }
+        return left.isEmpty ? group.suggestedFirst : left
+    }
+
+    /// Compare reopens on the photo the person last looked at. A new draft opens on the suggested
+    /// photo when it is marked, even if a Favorite comes before it in the group; otherwise on the
+    /// first marked photo.
+    static func openingIndex(shots: [Shot], bestID: String, marked: Set<String>, inspected: String? = nil) -> Int {
+        if let inspected, let last = shots.firstIndex(where: { $0.id == inspected }) { return last }
+        if marked.contains(bestID), let best = shots.firstIndex(where: { $0.id == bestID }) { return best }
+        return shots.firstIndex { marked.contains($0.id) } ?? 0
     }
 
     /// Compare starts with the suggested photo marked, unless it was set aside; then with the
@@ -36,7 +51,7 @@ struct CompareDraft: Equatable {
     /// Before Compare opens: if setting photos aside left nothing marked, mark the suggestion
     /// again, or the first photo still in play.
     mutating func prepare(for group: PhotoGroup) {
-        if marked.subtracting(setAside).subtracting(group.protectedIDs).isEmpty {
+        if !emptiedInCompare && marked.subtracting(setAside).subtracting(group.protectedIDs).isEmpty {
             self = CompareDraft.start(group, setAside: setAside)
         }
     }
@@ -45,12 +60,26 @@ struct CompareDraft: Equatable {
     mutating func toggleAside(_ shot: Shot) {
         guard !shot.protected else { return }
         if setAside.remove(shot.id) == nil { setAside.insert(shot.id) }
+        emptiedInCompare = false
+    }
+
+    /// Marks a photo Keep in Compare or Zoom, or clears the mark. Protected photos stay kept.
+    mutating func toggleMark(_ shot: Shot, in group: PhotoGroup) {
+        guard !shot.protected else { return }
+        if marked.remove(shot.id) == nil { marked.insert(shot.id) }
+        emptiedInCompare = marked.subtracting(setAside).subtracting(group.protectedIDs).isEmpty
+    }
+
+    /// What the label on the large photo says, so a mark is never only a checkmark.
+    static func status(of shot: Shot, kept: Bool) -> String {
+        if let protection = shot.protection { return "\(protection) · always kept" }
+        return kept ? "Kept" : "To clear"
     }
 }
 
 /// Compare in the list review preview: one large photo, a strip of the group's photos to drag
-/// across, and a Keep mark on the photo itself. Swiping the photo up saves the group and opens
-/// the next one.
+/// across, and a Keep mark on the photo itself. Only the Save button saves: a swipe up used to,
+/// and it could queue a group by accident.
 struct GroupCompareView: View {
     @EnvironmentObject private var store: LibraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -61,6 +90,8 @@ struct GroupCompareView: View {
     @State private var index = 0
     @State private var drag: CGSize = .zero
     @State private var zooming = false
+    /// The photo Zoom showed last, so Compare is on it when Zoom closes.
+    @State private var zoomedID: String?
     @State private var clearingAll = false
     /// The thumbnail held in the centre of the strip; follows `index` both ways.
     @State private var centred: Int?
@@ -83,21 +114,30 @@ struct GroupCompareView: View {
         .foregroundStyle(Color.paper)
         .background(Color.studioDark.ignoresSafeArea())
         .onAppear {
+            Timing.mark("Compare shown")
             // A group reached from the previous one may have photos set aside in the list.
             draft.prepare(for: group)
-            index = shots.firstIndex { draft.marked.contains($0.id) } ?? 0
+            index = CompareDraft.openingIndex(
+                shots: shots, bestID: group.bestID, marked: draft.marked, inspected: draft.inspected)
             // The strip starts on that photo at once, rather than sliding to it as Compare opens.
             centred = index
         }
-        .fullScreenCover(isPresented: $zooming) {
+        .fullScreenCover(
+            isPresented: $zooming,
+            onDismiss: {
+                if let zoomedID, let position = shots.firstIndex(where: { $0.id == zoomedID }) { index = position }
+                zoomedID = nil
+            }
+        ) {
             GroupZoomView(
-                groupID: group.id, startAt: group.shots.firstIndex { $0.id == shot.id } ?? 0,
+                groupID: group.id, startAt: group.suggestedFirst.firstIndex { $0.id == shot.id } ?? 0,
                 isKept: { kept.contains($0.id) },
                 toggle: { item in
-                    if draft.marked.remove(item.id) == nil { draft.marked.insert(item.id) }
                     // A photo kept in zoom comes back into Compare if it was set aside.
                     draft.setAside.remove(item.id)
-                }
+                    draft.toggleMark(item, in: group)
+                },
+                onShow: { zoomedID = $0 }
             )
             .environmentObject(store)
         }
@@ -126,6 +166,7 @@ struct GroupCompareView: View {
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("review-title")
                 Text(shots.count > 1 ? "\(index + 1) of \(shots.count)" : "1 photo")
                     .font(.caption.monospacedDigit()).foregroundStyle(Color.studioMuted)
+                    .accessibilityIdentifier("compare-position")
             }
             .frame(maxWidth: .infinity)
             StudioQueueButton(
@@ -151,11 +192,22 @@ struct GroupCompareView: View {
             .contentShape(RoundedRectangle(cornerRadius: 28))
             .overlay(alignment: .topLeading) {
                 if shot.id == group.bestID {
-                    Text(group.isDemo ? "Demo pick" : "Suggested").font(.caption.weight(.medium))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color.studioDark.opacity(0.85), in: Capsule()).padding(12)
+                    Label(group.isDemo ? "Demo pick" : "Suggested", systemImage: "sparkles")
+                        .studioPhotoTag()
                         .accessibilityHidden(true)
                 }
+            }
+            .overlay(alignment: .bottomLeading) {
+                // Words beside the circle, so Suggested, Kept, always kept and To clear never
+                // share one checkmark.
+                Label(
+                    CompareDraft.status(of: shot, kept: kept.contains(shot.id)),
+                    systemImage: shot.protected
+                        ? shot.protectionIcon : kept.contains(shot.id) ? "checkmark" : "tray.and.arrow.down"
+                )
+                .studioPhotoTag()
+                // VoiceOver hears the same state as the Keep button's value.
+                .accessibilityHidden(true)
             }
             .overlay(alignment: .topTrailing) {
                 Button {
@@ -168,7 +220,7 @@ struct GroupCompareView: View {
                 .accessibilityLabel("Zoom in").accessibilityIdentifier("zoom-open")
             }
             .overlay(alignment: .bottomTrailing) { keepButton.padding(8) }
-            .offset(x: drag.width, y: min(drag.height, 0))
+            .offset(x: drag.width)
             .onTapGesture(perform: toggleKeep)
             .gesture(
                 DragGesture(minimumDistance: 20)
@@ -210,9 +262,7 @@ struct GroupCompareView: View {
 
     private func toggleKeep() {
         guard !shot.protected else { return }
-        withAnimation(motion) {
-            if draft.marked.remove(shot.id) == nil { draft.marked.insert(shot.id) }
-        }
+        withAnimation(motion) { draft.toggleMark(shot, in: group) }
     }
 
     /// Like the strip in Photos: equal square thumbnails, the current one held in the centre.
@@ -242,7 +292,8 @@ struct GroupCompareView: View {
             if let value, value != index { withAnimation(motion) { index = value } }
         }
         .onChange(of: index) { _, value in
-            if centred != value { withAnimation(motion ?? .default) { centred = value } }
+            draft.inspected = shots[min(value, shots.count - 1)].id
+            if centred != value { withAnimation(motion) { centred = value } }
         }
         .sensoryFeedback(.selection, trigger: index)
         // VoiceOver reads the strip as one adjustable control. It lives on a clear overlay so its
@@ -308,7 +359,7 @@ struct GroupCompareView: View {
     }
 
     private var footnote: String {
-        let swipe = "Tap the photo to keep it. Swipe sideways to compare, up to save and go to the next group."
+        let swipe = "Tap the photo to keep or clear it. Swipe sideways to compare."
         guard asideCount > 0 else { return swipe }
         let aside = asideCount == 1 ? "1 photo set aside in the list" : "\(asideCount) photos set aside in the list"
         return "\(swipe) \(aside) also go to Ready to clear."
@@ -317,9 +368,7 @@ struct GroupCompareView: View {
     private func swiped(_ value: DragGesture.Value) {
         let move = value.translation
         withAnimation(motion) { drag = .zero }
-        if move.height < -110 && abs(move.height) > abs(move.width) {
-            if kept.isEmpty { clearingAll = true } else { save() }
-        } else if move.width < -60 {
+        if move.width < -60 {
             withAnimation(motion) { index = min(index + 1, shots.count - 1) }
         } else if move.width > 60 {
             withAnimation(motion) { index = max(index - 1, 0) }
@@ -329,6 +378,7 @@ struct GroupCompareView: View {
     private func save() {
         guard !store.deleting, store.pending.isEmpty else { return }
         let decision = kept
+        // A fresh draft afterwards, so a group put back from Ready to clear starts anew.
         draft = CompareDraft()
         // Saving opens the next group still to review; after the last one, Home's list returns.
         store.queue(groupID: group.id, kept: decision)

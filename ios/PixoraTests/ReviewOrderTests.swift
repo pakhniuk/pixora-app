@@ -25,6 +25,23 @@ final class ReviewOrderTests: XCTestCase {
         XCTAssertEqual(order.map(\.id), ["big", "middle-1", "middle-2", "small"])
     }
 
+    func testProgressCountsOnlyGroupsWorthADecision() {
+        var decided = makeGroup("decided", ["a", "b"])
+        decided.queuedAt = Date()
+        let open = makeGroup("open", ["c", "d"])
+        let lone = makeGroup("lone", ["e"])
+        var favorites = makeGroup("favorites", ["f", "g"])
+        for index in favorites.shots.indices { favorites.shots[index].favorite = true }
+        var pick = makeGroup("cleanup-screenshots", ["h", "i"])
+        pick.cleanup = .screenshots
+        pick.queuedAt = Date()
+        let progress = PhotoGroup.reviewProgress([decided, open, lone, favorites, pick])
+        XCTAssertEqual(progress.decided, 1)
+        XCTAssertEqual(progress.total, 2)
+        // Nothing decided yet: the bar stays empty instead of starting half full.
+        XCTAssertEqual(PhotoGroup.reviewProgress([open, lone]).decided, 0)
+    }
+
     func testProtectedPhotosDoNotCountAndSizeBreaksTies() {
         var favorites = makeGroup("favorites", ["a", "b", "c", "d"])
         for index in 1...3 { favorites.shots[index].favorite = true }

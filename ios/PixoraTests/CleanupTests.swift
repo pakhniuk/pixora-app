@@ -121,8 +121,37 @@ import XCTest
         XCTAssertEqual(store.candidates(.screenshots).map(\.id), ["old", "new"], "oldest first, favorites left out")
         XCTAssertEqual(store.candidates(.videos).map(\.id), ["big", "small"], "largest first")
         XCTAssertEqual(store.candidates(.lowQuality).map(\.id), ["blurry"], "a photo in a group is cleared there")
-        XCTAssertEqual(CleanupSection.detail(.videos, store.candidates(.videos)), "2 videos · 910 bytes")
-        XCTAssertEqual(CleanupSection.detail(.screenshots, []), "All sorted")
+
+        // Home's Library card: every photo read, the group to review, then each section in Home's order.
+        let summary = store.summary
+        XCTAssertEqual(summary.photos, 9)
+        XCTAssertEqual(summary.groupsToReview, 1)
+        // Some photos have no size yet, so Home says it is measuring rather than showing nothing.
+        XCTAssertTrue(summary.measuring)
+        XCTAssertEqual(summary.categories.map(\.kind), [.lowQuality, .videos, .screenshots])
+        XCTAssertEqual(summary.categories.map(\.count), [1, 2, 2])
+        XCTAssertEqual(summary.categories[1].bytes, 910)
+        XCTAssertEqual(summary.totalBytes, summary.similarBytes + summary.categories.map(\.bytes).reduce(0, +))
+        XCTAssertEqual(LibraryDashboard.countText(summary.categories[1]), "2 videos")
+        XCTAssertEqual(LibraryDashboard.countText(.init(kind: .screenshots, count: 1, bytes: 0)), "1 screenshot")
+        XCTAssertEqual(LibraryDashboard.countText(.init(kind: .lowQuality, count: 0, bytes: 0)), "All sorted")
+        // A size never shows as a bare dash: a number, or words that say why there is none.
+        XCTAssertTrue(summary.hasItems)
+        XCTAssertEqual(LibrarySummary.sizeText(0, measuring: true, hasItems: true), "Measuring…")
+        XCTAssertEqual(LibrarySummary.sizeText(0, measuring: false, hasItems: true), "Size unknown")
+        XCTAssertEqual(LibrarySummary.sizeText(0, measuring: false, hasItems: false), "Nothing to clear")
+        XCTAssertTrue(LibrarySummary.sizeText(910, measuring: true, hasItems: true).hasPrefix("≈ "))
+        // A total that leaves out an unsized part says so; videos are named apart from photos.
+        XCTAssertTrue(LibrarySummary(photos: 5, groupsToReview: 1, similarBytes: 0, categories: []).totalIsPartial)
+        XCTAssertFalse(LibrarySummary(photos: 5, groupsToReview: 1, similarBytes: 9, categories: []).totalIsPartial)
+        XCTAssertEqual(
+            LibrarySummary(photos: 5, videos: 1, groupsToReview: 0, similarBytes: 0, categories: []).scannedText,
+            "4 photos and 1 video")
+        XCTAssertEqual(
+            LibrarySummary(photos: 1, groupsToReview: 0, similarBytes: 0, categories: []).scannedText, "1 photo")
+        // The total rolls up from a tenth, so the unit stays and only the digits climb.
+        XCTAssertEqual(LibrarySummary.rollStart(244_000_000), 24_400_000)
+        XCTAssertEqual(LibrarySummary.rollStart(0), 0)
     }
 
     func testClearedPicksWaitWithDecidedGroupsAndCanBePutBack() throws {
@@ -179,6 +208,8 @@ import XCTest
             return shot
         }
         let store = try store(with: [demo("a"), demo("b")])
+        // The launch regroups the scan first; Delete waits for that.
+        for _ in 0..<200 where store.regrouping { try await Task.sleep(nanoseconds: 20_000_000) }
         store.keep(["b"])
         store.clear(["a"], in: .screenshots)
         let deleted = try await store.deleteQueued()
@@ -253,5 +284,26 @@ import XCTest
         XCTAssertEqual(CleanupView.badge(shot), "0:30 · 240 MB")
         XCTAssertTrue(CleanupView.label(shot, kind: .videos).hasPrefix("Video, 30 seconds, 240 MB"))
         XCTAssertNil(CleanupView.badge(makeShot("photo")))
+    }
+
+    func testABlurryOrDarkPhotoSaysWhyItIsSuggested() {
+        func shot(sharpness: Double, exposure: Double) -> Shot {
+            var shot = makeShot("p")
+            shot.features = ShotFeatures(
+                quality: QualitySignals(sharpness: sharpness, exposure: exposure, aesthetics: -0.9))
+            return shot
+        }
+        XCTAssertEqual(LowQuality.reason(shot(sharpness: 1, exposure: 0.8)), "Very blurry")
+        XCTAssertEqual(LowQuality.reason(shot(sharpness: 9, exposure: 0.01)), "Very dark")
+        XCTAssertEqual(LowQuality.reason(shot(sharpness: 1, exposure: 0.01)), "Blurry and dark")
+        XCTAssertNil(LowQuality.reason(shot(sharpness: 9, exposure: 0.8)))
+        // The date follows the reason.
+        XCTAssertTrue(
+            CleanupView.label(shot(sharpness: 1, exposure: 0.8), kind: .lowQuality).hasPrefix("Photo, very blurry, "))
+    }
+
+    func testThePreviewSaysWhereItIsAmongSeveral() {
+        XCTAssertNil(CleanupPreviewRequest.position(0, of: 1))
+        XCTAssertEqual(CleanupPreviewRequest.position(1, of: 5), "2 of 5")
     }
 }

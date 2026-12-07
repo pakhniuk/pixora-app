@@ -69,6 +69,8 @@ struct StudioQueueButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let count: Int
     var onDark = false
+    /// Off in the navigation bar, where iOS caps the text size; VoiceOver still hears the count.
+    var showsCount = true
     let identifier: String
     let open: () -> Void
 
@@ -78,13 +80,13 @@ struct StudioQueueButton: View {
             HStack(spacing: 6) {
                 // The tray bounces when photos arrive, so it is clear where a decision went.
                 Image(systemName: "tray").symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : count)
-                if count > 0 {
+                if count > 0 && showsCount {
                     Text(count.formatted()).font(.subheadline.monospacedDigit().weight(.semibold))
                         .contentTransition(.numericText(value: Double(count)))
                         .transition(.opacity.combined(with: .scale))
                 }
             }
-            .padding(.horizontal, count > 0 ? 14 : 0)
+            .padding(.horizontal, count > 0 && showsCount ? 14 : 0)
             .animation(reduceMotion ? nil : .studioSpring, value: count)
             .tapTarget(width: 44)
             .background(onDark ? Color.studioPanel : .studioChip, in: Capsule())
@@ -202,6 +204,7 @@ struct StudioOfferCard: View {
 /// A thin bar for how much of a list is done.
 struct StudioProgress: View {
     let fraction: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Capsule().fill(Color.studioChip).frame(height: 4)
@@ -210,7 +213,7 @@ struct StudioProgress: View {
                     Capsule().fill(Color.ink).frame(width: proxy.size.width * min(max(fraction, 0), 1))
                 }
             }
-            .animation(.studioSpring, value: fraction)
+            .animation(reduceMotion ? nil : .studioSpring, value: fraction)
             .accessibilityHidden(true)
     }
 }
@@ -276,7 +279,8 @@ struct StudioWordmark: View {
             Text("PIXORA")
                 .scaledFont(16, weight: .bold, relativeTo: .subheadline)
                 .tracking(1.15)
-                .fixedSize(horizontal: false, vertical: true)
+                // A logo stays one word: at the largest sizes it shrinks instead of breaking.
+                .lineLimit(1).minimumScaleFactor(0.5)
                 .accessibilityLabel("Pixora")
                 .accessibilityIdentifier(identifier)
         }
@@ -313,6 +317,19 @@ struct StudioLabelStyle: LabelStyle {
     }
 }
 
+extension View {
+    /// A word on a photo in Compare: opaque, so it stays readable over any photo and while
+    /// Compare fades in.
+    func studioPhotoTag() -> some View {
+        font(.caption.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .foregroundStyle(Color.paper)
+            .background(Color.studioDark, in: Capsule())
+            .padding(12)
+    }
+}
+
 extension Image {
     /// The small round mark on a photo's corner: suggested, kept, favorite or edited. One size and
     /// weight everywhere; on dark screens it turns light.
@@ -344,14 +361,14 @@ struct StudioCover<Content: View>: View {
     }
 }
 
-/// The scan screen: an abstract constellation of tiles that find their families and gather into
-/// groups, and a count that glides up below. It shows no real photos; it only says that photos
-/// are being read and sorted. With Reduce Motion it holds still.
+/// A symbolic preview of grouping above the real scan count.
 struct StudioScanCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let activity: String
     let progress: ScanProgress?
     let isPausing: Bool
+    let isFinishing: Bool
+    let animationStartedAt: Date
     let pause: () -> Void
     /// What the counter shows: a stepped copy of `progress`, updated at most once a second.
     @State private var shown: ScanProgress?
@@ -360,9 +377,11 @@ struct StudioScanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Constellation()
+            ScanTileGrid(startedAt: animationStartedAt, finishing: isFinishing)
+                .frame(maxWidth: 240)
+                .frame(maxWidth: .infinity)
             counter
-            Text(stage).font(.subheadline).foregroundStyle(Color.studioMuted)
+            Text(stage).font(.subheadline).foregroundStyle(Color.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("studio-scan-activity")
             Text(
@@ -370,57 +389,62 @@ struct StudioScanCard: View {
                     ? "iCloud downloads can take a while. Pause to review the photos already read and continue later."
                     : "Keep Pixora open while it scans. If it closes, the next scan continues where it stopped."
             )
-            .font(.caption).foregroundStyle(Color.studioMuted)
+            .font(.caption).foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
             Button(action: pause) {
                 Label("Pause", systemImage: "pause")
             }
-            .buttonStyle(PrimaryButton(onDark: true))
-            .disabled(isPausing).accessibilityIdentifier("pause-scan")
+            .buttonStyle(PrimaryButton())
+            .disabled(isPausing || isFinishing).accessibilityIdentifier("pause-scan")
             .accessibilityHint("Sorts the photos already read. Continue to scan the rest later.")
         }
-        .foregroundStyle(Color.paper)
+        .foregroundStyle(Color.ink)
         .padding(16)
-        .background(Color.studioDark, in: RoundedRectangle(cornerRadius: 24))
+        .background(Color.paper, in: RoundedRectangle(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.ink.opacity(0.12)).allowsHitTesting(false) }
     }
 
     /// The activity without its count, which the large number already shows.
     private var stage: String {
-        activity.components(separatedBy: " · ").first ?? activity
+        if isFinishing { return "Scan complete" }
+        return activity.components(separatedBy: " · ").first ?? activity
     }
 
     private var counter: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let progress = shown ?? progress?.shown {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let progress = (isFinishing ? latest : shown) ?? progress?.shown {
+                AdaptiveStack(spacing: 6) {
                     Text(progress.done.formatted())
                         .scaledFont(34, weight: .semibold).monospacedDigit()
                         .contentTransition(.numericText(value: Double(progress.done)))
                     Text("of \(progress.total.formatted()) photos").font(.subheadline)
-                        .foregroundStyle(Color.studioMuted)
+                        .foregroundStyle(Color.muted)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Scanning")
+                .accessibilityValue("\(progress.done.formatted()) of \(progress.total.formatted()) photos")
+                .accessibilityIdentifier("scan-count")
                 HStack(spacing: 10) {
-                    Capsule().fill(Color.studioPanel).frame(height: 6)
+                    Capsule().fill(Color.soft).frame(height: 3)
                         .overlay(alignment: .leading) {
                             GeometryReader { proxy in
-                                Capsule().fill(Color.paper).frame(width: proxy.size.width * progress.fraction)
+                                Capsule().fill(Color.ink).frame(width: proxy.size.width * progress.fraction)
                             }
                         }
-                    // Sized for "100%", so the bar keeps its length as the number grows.
-                    Text("100%").hidden()
-                        .overlay(alignment: .trailing) {
-                            Text(progress.fraction.formatted(.percent.precision(.fractionLength(0))))
-                                .contentTransition(.numericText(value: progress.fraction))
-                        }
+                    Text(progress.fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .contentTransition(.numericText(value: progress.fraction))
                         .font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .accessibilityIdentifier("scan-percent")
                 }
             } else {
-                Text("Scanning").scaledFont(34, weight: .semibold)
+                Text("Scanning").scaledFont(34, weight: .semibold).accessibilityIdentifier("scan-count")
             }
         }
         // Photos are read many times a second. The counter moves in round steps at most once a
         // second, rolling its digits, so it stays readable and calm.
-        .onChange(of: progress, initial: true) { _, value in latest = value }
+        .onChange(of: progress, initial: true) { _, value in
+            if let value { latest = value }
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -430,112 +454,248 @@ struct StudioScanCard: View {
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Scanning")
-        .accessibilityValue(progress.map { "\($0.done) of \($0.total) photos" } ?? "")
-        .accessibilityHint(progress.map { $0.fraction.formatted(.percent.precision(.fractionLength(0))) } ?? "")
-        .accessibilityIdentifier("scan-count")
     }
 }
 
-/// Scattered photo tiles in four pastel families. They appear one by one, drifting a little;
-/// lines reach out between tiles of the same family, the tiles gather into four rings the way
-/// Pixora groups similar photos, then let go and start again. Everything follows the clock, so
-/// the motion stays smooth whatever the scan is doing.
-private struct Constellation: View {
+/// Plays the sample scan, grouping and selection on a loop for as long as the scan runs, so a
+/// long scan never looks stuck on a still picture. Each round holds the checked tiles for a
+/// moment, fades and starts again. When the scan ends, the round in progress finishes and the
+/// checked tiles stay. With Reduce Motion it shows the finished picture only.
+struct ScanTileGrid: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// True once a finished scan has played its round to the end; the picture then stays still.
+    @State private var settled = false
+    let startedAt: Date
+    var finishing = false
 
-    static let period = 7.0
-    static let count = 22
-    /// Two shades for each family: lilac, mint, peach and sky.
-    static let families: [[Color]] = [
-        [Color(red: 0.788, green: 0.722, blue: 0.941), Color(red: 0.847, green: 0.784, blue: 0.961)],
-        [Color(red: 0.725, green: 0.890, blue: 0.776), Color(red: 0.710, green: 0.878, blue: 0.878)],
-        [Color(red: 0.969, green: 0.788, blue: 0.690), Color(red: 0.961, green: 0.875, blue: 0.627)],
-        [Color(red: 0.659, green: 0.796, blue: 0.937), Color(red: 0.784, green: 0.871, blue: 0.957)],
+    /// One round ends here, with the suggested shots checked.
+    static let durationSeconds = 3.2
+    /// The checked tiles stay until here, then fade out before the next round.
+    private static let holdEnd = 3.9
+    /// A whole round, fade included.
+    static let cycleSeconds = 4.4
+    private static let fadeIn = 0.25
+
+    /// Where in its round the picture is, `elapsed` seconds after the scan started.
+    static func loopTime(elapsed: Double) -> Double {
+        max(0, elapsed).truncatingRemainder(dividingBy: cycleSeconds)
+    }
+
+    /// The picture fades out at the end of a round and back in at the start of the next, so the
+    /// loop never jumps. The very first round starts at full strength.
+    static func opacity(elapsed: Double) -> Double {
+        let time = loopTime(elapsed: elapsed)
+        if time >= holdEnd { return max(0, 1 - (time - holdEnd) / (cycleSeconds - holdEnd)) }
+        if elapsed >= cycleSeconds && time < fadeIn { return time / fadeIn }
+        return 1
+    }
+
+    /// How long a finished scan waits for the round in progress to reach its checked tiles.
+    /// A round that already shows them, or is fading out, ends at once.
+    static func remaining(at date: Date, since start: Date) -> Duration {
+        let time = loopTime(elapsed: date.timeIntervalSince(start))
+        return .seconds(time < durationSeconds ? durationSeconds - time : 0)
+    }
+    private static let groupingStart = 2.95
+    private static let finishGrouping = 0.78
+    private static let finishSelection = 1.42
+    private static let finishMerge = 1.94
+    private static let completedGroups = 4.45
+    private static let columns = 6
+    private static let rows = 5
+    private static let symbols = ["camera.macro", "mountain.2", "camera", "moon", "sun.max"]
+
+    private struct Tile {
+        let symbol: Int
+        let column: Double
+        let row: Double
+        let target: CGPoint?
+        let representative: Bool
+
+        init(
+            _ symbol: Int, _ column: Double, _ row: Double, target: CGPoint? = nil,
+            representative: Bool = false
+        ) {
+            self.symbol = symbol
+            self.column = column
+            self.row = row
+            self.target = target
+            self.representative = representative
+        }
+    }
+
+    private static let tiles = [
+        Tile(0, 1, 2, target: CGPoint(x: 0, y: 4), representative: true),
+        Tile(1, 3, 2, target: CGPoint(x: 2, y: 4), representative: true),
+        Tile(3, 4, 1),
+        Tile(0, 0, 1, target: CGPoint(x: 1, y: 4)),
+        Tile(2, 5, 2, target: CGPoint(x: 4, y: 4), representative: true),
+        Tile(1, 2, 1, target: CGPoint(x: 3, y: 4)),
+        Tile(0, 1, 1, target: CGPoint(x: 0, y: 3)),
+        Tile(4, 0, 0),
+        Tile(2, 4, 2, target: CGPoint(x: 5, y: 4)),
+        Tile(1, 3, 1, target: CGPoint(x: 2, y: 3)),
+        Tile(2, 5, 1, target: CGPoint(x: 4, y: 3)),
     ]
-    /// Where each family gathers, as fractions of the canvas.
-    static let centres: [CGPoint] = [
-        CGPoint(x: 0.27, y: 0.30), CGPoint(x: 0.73, y: 0.27), CGPoint(x: 0.30, y: 0.73), CGPoint(x: 0.71, y: 0.70),
-    ]
+
+    /// The steps of one round, used to time it.
+    enum Phase: Equatable {
+        case scanning, grouping, suggested
+    }
+
+    static func phase(elapsed: Double) -> Phase {
+        if elapsed >= finishSelection { return .suggested }
+        return elapsed >= finishGrouping ? .grouping : .scanning
+    }
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || settled)) { timeline in
+            let still = reduceMotion || settled
+            let since = timeline.date.timeIntervalSince(startedAt)
+            let elapsed = still ? Self.durationSeconds : Self.loopTime(elapsed: since)
+            // A picture only: the stage under the counter is the one status the person reads.
             Canvas { canvas, size in
-                // Reduce Motion holds the moment the groups have formed.
-                let time = reduceMotion ? Self.period * 0.72 : context.date.timeIntervalSinceReferenceDate
-                draw(in: &canvas, size: size, time: time)
+                var canvas = canvas
+                canvas.opacity = still ? 1 : Self.opacity(elapsed: since)
+                draw(in: canvas, size: size, elapsed: elapsed)
+            }
+            .aspectRatio(CGFloat(Self.columns) / CGFloat(Self.rows), contentMode: .fit)
+            .background(Color.soft)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.ink.opacity(0.12)) }
+            .accessibilityHidden(true)
+        }
+        // Loops while scanning; once the scan ends, the round in progress plays out and stays.
+        .task(id: [startedAt.timeIntervalSince1970, finishing ? 1 : 0]) {
+            settled = false
+            guard finishing, !reduceMotion else { return }
+            do { try await Task.sleep(for: Self.remaining(at: Date(), since: startedAt)) } catch { return }
+            settled = true
+        }
+    }
+
+    private func draw(in canvas: GraphicsContext, size: CGSize, elapsed: Double) {
+        let cell = size.width / CGFloat(Self.columns)
+        var lines = Path()
+        for column in 1..<Self.columns {
+            let x = CGFloat(column) * cell
+            lines.move(to: CGPoint(x: x, y: 0))
+            lines.addLine(to: CGPoint(x: x, y: size.height))
+        }
+        for row in 1..<Self.rows {
+            let y = CGFloat(row) * cell
+            lines.move(to: CGPoint(x: 0, y: y))
+            lines.addLine(to: CGPoint(x: size.width, y: y))
+        }
+        canvas.stroke(lines, with: .color(.ink.opacity(0.10)), lineWidth: 1)
+
+        let staged = min(Self.completedGroups, Self.groupingStart + max(0, elapsed - Self.finishGrouping) * 2.2)
+        drawTiles(in: canvas, cell: cell, time: staged, finish: elapsed)
+        if !reduceMotion {
+            drawSweep(in: canvas, size: size, progress: (elapsed - 0.18) / 0.50)
+        }
+    }
+
+    private func drawSweep(in canvas: GraphicsContext, size: CGSize, progress: Double) {
+        guard (0...1).contains(progress) else { return }
+        let y = (0.05 + progress * 0.90) * size.height
+        let band = CGRect(x: 0, y: y - 12, width: size.width, height: 12)
+        canvas.fill(
+            Path(band),
+            with: .linearGradient(
+                Gradient(colors: [.clear, .paper.opacity(0.85)]),
+                startPoint: CGPoint(x: 0, y: band.minY), endPoint: CGPoint(x: 0, y: y)
+            )
+        )
+        var line = Path()
+        line.move(to: CGPoint(x: 0, y: y))
+        line.addLine(to: CGPoint(x: size.width, y: y))
+        canvas.stroke(line, with: .color(.paper), lineWidth: 4)
+        canvas.stroke(line, with: .color(.ink.opacity(0.88)), lineWidth: 1.5)
+    }
+
+    private func drawGroups(in canvas: GraphicsContext, cell: CGFloat, time: Double, finish: Double) {
+        for group in 0..<3 {
+            var layer = canvas
+            let dock = ease((time - groupStart(group)) / 0.46)
+            let merge = mergeProgress(finish, group: group)
+            layer.opacity = dock * (1 - merge)
+            let rect = CGRect(
+                x: Double(group) * 2 * cell + 2, y: 3 * cell + 2, width: 2 * cell - 4, height: 2 * cell - 4)
+            let frame = Path(roundedRect: rect, cornerRadius: 7)
+            layer.fill(frame, with: .color(.ink.opacity(0.05)))
+            layer.stroke(frame, with: .color(.ink.opacity(0.55)), lineWidth: 1)
+        }
+    }
+
+    private func groupStart(_ group: Int) -> Double {
+        Self.groupingStart + Double(group) * 0.19
+    }
+
+    private func mergeProgress(_ finish: Double, group: Int) -> Double {
+        return ease((finish - Self.finishMerge - Double(group) * 0.10) / 0.48)
+    }
+
+    private func drawTiles(
+        in canvas: GraphicsContext, cell: CGFloat, time: Double, finish: Double
+    ) {
+        drawGroups(in: canvas, cell: cell, time: time, finish: finish)
+        let glyphs = Self.symbols.map { canvas.resolve(Text(Image(systemName: $0)).font(.system(size: cell * 0.34))) }
+        let selection = ease((finish - Self.finishSelection) / 0.18)
+        // Draw the representative last so the other tiles fold behind it as they converge.
+        for tile in Self.tiles.filter({ !$0.representative }) + Self.tiles.filter(\.representative) {
+            var point = CGPoint(x: tile.column, y: tile.row)
+            var alpha = 1.0
+            var grouped = false
+            if let target = tile.target {
+                let dock = ease((time - groupStart(tile.symbol)) / 0.46)
+                let merge = mergeProgress(finish, group: tile.symbol)
+                point.x = interpolate(interpolate(point.x, target.x, dock), Double(tile.symbol) * 2 + 0.5, merge)
+                point.y = interpolate(interpolate(point.y, target.y, dock), 4, merge)
+                grouped = dock == 1
+                if !tile.representative {
+                    alpha = (1 - selection * 0.38) * (1 - ease((merge - 0.52) / 0.48))
+                }
+            }
+            let side = cell * 0.73
+            let center = CGPoint(x: (point.x + 0.5) * cell, y: (point.y + 0.5) * cell)
+            let rect = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+            let shape = Path(roundedRect: rect, cornerRadius: 5)
+            var layer = canvas
+            layer.opacity = alpha
+            layer.fill(shape, with: .color(grouped ? .ink : .paper))
+            if !grouped { layer.stroke(shape, with: .color(.ink.opacity(0.30)), lineWidth: 1) }
+            var glyph = glyphs[tile.symbol]
+            glyph.shading = .color(grouped ? .paper : .ink)
+            layer.draw(glyph, at: center)
+            if tile.representative && selection > 0 {
+                drawSelection(in: layer, tile: rect, progress: selection)
             }
         }
-        .aspectRatio(1.25, contentMode: .fit)
-        .accessibilityHidden(true)
     }
 
-    private func draw(in canvas: inout GraphicsContext, size: CGSize, time: Double) {
-        let phase = time.truncatingRemainder(dividingBy: Self.period) / Self.period
-        let ease = Self.ease
-        let fadeOut = 1 - ease((phase - 0.9) / 0.1)
-        let gather = ease((phase - 0.45) / 0.3) * (1 - ease((phase - 0.88) / 0.12))
-        let link = ease((phase - 0.25) / 0.25) * fadeOut
-        let tile = size.width * 0.064
-        let ring = size.width * 0.12
-
-        struct Dot {
-            var point: CGPoint
-            var family: Int
-            var shown: Double
-        }
-        var dots: [Dot] = []
-        for index in 0..<Self.count {
-            let family = Int(Self.hash(index + 7) * 4) % 4
-            let centre: CGPoint = Self.centres[family]
-            let angle: Double = Double(index) * 2.4 + time * 0.4
-            let drift: Double = sin(time * 0.6 + Double(index)) * 6
-            let looseX: Double = (0.1 + Self.hash(index + 1) * 0.8) * size.width + drift
-            let looseY: Double = (0.1 + Self.hash(index + 40) * 0.8) * size.height
-            let heldX: Double = centre.x * size.width + cos(angle) * ring * 0.55
-            let heldY: Double = centre.y * size.height + sin(angle) * ring * 0.45
-            let order: Double = Double(index) / Double(Self.count) * 0.6
-            let shown: Double = ease((phase * 1.6 - order) / 0.15) * fadeOut
-            let point = CGPoint(x: looseX + (heldX - looseX) * gather, y: looseY + (heldY - looseY) * gather)
-            dots.append(Dot(point: point, family: family, shown: shown))
-        }
-
-        // Lines grow from each tile towards its nearby relatives.
-        for a in dots.indices {
-            for b in dots.indices where b > a && dots[a].family == dots[b].family {
-                let from = dots[a].point
-                let to = dots[b].point
-                guard hypot(from.x - to.x, from.y - to.y) < size.width * 0.36 else { continue }
-                var line = Path()
-                line.move(to: from)
-                line.addLine(to: CGPoint(x: from.x + (to.x - from.x) * link, y: from.y + (to.y - from.y) * link))
-                let alpha = link * 0.45 * min(dots[a].shown, dots[b].shown)
-                canvas.stroke(line, with: .color(.paper.opacity(alpha)), lineWidth: 1)
-            }
-        }
-        for (index, dot) in dots.enumerated() {
-            let rect = CGRect(x: dot.point.x - tile / 2, y: dot.point.y - tile / 2, width: tile, height: tile)
-            let tone = Self.families[dot.family][index % 2]
-            canvas.fill(Path(roundedRect: rect, cornerRadius: tile * 0.25), with: .color(tone.opacity(dot.shown)))
-        }
-        for centre in Self.centres {
-            let point = CGPoint(x: centre.x * size.width, y: centre.y * size.height)
-            canvas.stroke(
-                Path(ellipseIn: CGRect(x: point.x - ring, y: point.y - ring, width: ring * 2, height: ring * 2)),
-                with: .color(.paper.opacity(gather * 0.7)), lineWidth: 1.5)
-        }
+    private func drawSelection(in canvas: GraphicsContext, tile: CGRect, progress: Double) {
+        var badgeLayer = canvas
+        badgeLayer.opacity *= progress
+        badgeLayer.stroke(
+            Path(roundedRect: tile.insetBy(dx: -1, dy: -1), cornerRadius: 6), with: .color(.sageInk), lineWidth: 1.5)
+        let diameter = tile.width * 0.38
+        let badge = CGRect(
+            x: tile.maxX - diameter * 0.76, y: tile.minY - diameter * 0.24, width: diameter, height: diameter)
+        badgeLayer.fill(Path(ellipseIn: badge), with: .color(.sage))
+        badgeLayer.stroke(Path(ellipseIn: badge), with: .color(.sageInk), lineWidth: 1)
+        var check = badgeLayer.resolve(
+            Text(Image(systemName: "checkmark")).font(.system(size: diameter * 0.53, weight: .bold)))
+        check.shading = .color(.sageInk)
+        badgeLayer.draw(check, at: CGPoint(x: badge.midX, y: badge.midY))
     }
 
-    /// The same scatter every round, so tiles reappear where the eye expects them.
-    static func hash(_ index: Int) -> Double {
-        let value = sin(Double(index) * 127.1) * 43_758.5
-        return value - value.rounded(.down)
+    private func ease(_ value: Double) -> Double {
+        let t = min(max(value, 0), 1)
+        return t * t * (3 - 2 * t)
     }
 
-    /// Slow at both ends and clamped, so every stage glides in and out.
-    static func ease(_ value: Double) -> Double {
-        let clamped = min(max(value, 0), 1)
-        return clamped * clamped * (3 - 2 * clamped)
+    private func interpolate(_ from: Double, _ to: Double, _ progress: Double) -> Double {
+        from + (to - from) * progress
     }
 }

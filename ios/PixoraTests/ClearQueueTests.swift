@@ -53,16 +53,50 @@ import XCTest
         XCTAssertTrue(store.queuedGroups.isEmpty)
     }
 
-    func testABatchStopsAtTheLimitButNeverLeavesALargeGroupStuck() {
+    func testABatchNeverHoldsMoreThanTheLimit() {
         let store = LibraryStore(directory: directory)
         let big = makeGroup("big", (0...LibraryStore.maxBatch + 5).map { "b\($0)" })
         store.groups = [big, makeGroup("small", ["s1", "s2"])]
         store.queue(groupID: "big", kept: ["b0"])
         store.queue(groupID: "small", kept: ["s1"])
-        XCTAssertEqual(store.nextBatch.map(\.id), ["big"])
+        // 505 extras: the first 500 go now, never the whole group in one confirmation.
+        XCTAssertEqual(store.nextBatch.map(\.group.id), ["big"])
+        XCTAssertEqual(store.nextBatch.map(\.removed.count), [LibraryStore.maxBatch])
+        XCTAssertFalse(store.nextBatch[0].removed.contains { $0.id == "b0" }, "the kept photo never goes")
 
         store.unqueue(groupID: "big")
-        XCTAssertEqual(store.nextBatch.map(\.id), ["small"])
+        XCTAssertEqual(store.nextBatch.map(\.group.id), ["small"])
+        XCTAssertEqual(store.nextBatch.map(\.removed.count), [1])
+    }
+
+    func testALargeGroupIsDeletedInPartsAndStaysDecidedUntilTheLast() async throws {
+        let store = LibraryStore(directory: directory)
+        let count = LibraryStore.maxBatch + 20
+        store.groups = [demoGroup("big", (0..<count).map { "b\($0)" })]
+        store.queue(groupID: "big", kept: ["b0"])
+        let first = try await store.deleteQueued()
+        XCTAssertEqual(first, LibraryStore.maxBatch)
+        // The other 19 extras wait in Ready to clear; the group is not finished yet.
+        XCTAssertEqual(store.queuedGroups.map(\.id), ["big"])
+        XCTAssertEqual(store.queuedGroups[0].extras.count, count - 1 - LibraryStore.maxBatch)
+        store.lastDeletion = nil
+        let second = try await store.deleteQueued()
+        XCTAssertEqual(second, count - 1 - LibraryStore.maxBatch)
+        XCTAssertTrue(store.queuedGroups.isEmpty)
+        XCTAssertEqual(store.groups[0].shots.map(\.id), ["b0"])
+        XCTAssertTrue(store.groups[0].reviewed)
+    }
+
+    func testARecoveredPartLeavesTheRestOfItsGroupDecided() {
+        let store = LibraryStore(directory: directory)
+        store.groups = [makeGroup("g", ["a", "b", "c", "d"])]
+        store.queue(groupID: "g", kept: ["a"])
+        // The journal says b and c were sent; d was left for the next Delete.
+        store.pending = [PendingDeletion(groupID: "g", kept: ["a"], removed: ["b", "c"])]
+        store.resolvePending(present: ["a", "d"])
+        XCTAssertEqual(store.groups[0].shots.map(\.id), ["a", "d"])
+        XCTAssertFalse(store.groups[0].reviewed)
+        XCTAssertEqual(store.queuedGroups.map(\.id), ["g"], "d still waits in Ready to clear")
     }
 
     func testDeletingDemoGroupsFinishesThemWithoutPhotos() async throws {
@@ -282,5 +316,40 @@ import XCTest
         XCTAssertEqual(decoded.cleared, ClearedTotals(photos: 12, bytes: 3_000))
         let older = try JSONDecoder().decode(SavedLibrary.self, from: Data(#"{"groups": [], "journal": []}"#.utf8))
         XCTAssertEqual(older.cleared, ClearedTotals())
+    }
+
+    func testOnePhotoCanBeKeptFromReadyToClear() {
+        let store = LibraryStore(directory: directory)
+        store.groups = [makeGroup("g1", ["a", "b", "c"])]
+        store.queue(groupID: "g1", kept: ["a"])
+        store.spare("b", from: "g1")
+        XCTAssertEqual(store.queuedGroups.first?.extras.map(\.id), ["c"])
+        XCTAssertEqual(store.groups[0].kept, ["a", "b"])
+        // Keeping the last one leaves nothing to clear: the group is done, not queued.
+        store.spare("c", from: "g1")
+        XCTAssertTrue(store.queuedGroups.isEmpty)
+        XCTAssertTrue(store.groups[0].reviewed)
+    }
+
+    func testAKeptCleanupPhotoLeavesTheQueueAndItsSection() {
+        let store = LibraryStore(directory: directory)
+        var shots = [makeShot("s1"), makeShot("s2")]
+        for index in shots.indices { shots[index].screenshot = true }
+        store.scanned = shots
+        store.clear(["s1", "s2"], in: .screenshots)
+        store.spare("s1", from: "cleanup-screenshots")
+        XCTAssertEqual(store.queuedGroups.first?.extras.map(\.id), ["s2"])
+        XCTAssertTrue(store.candidates(.screenshots).isEmpty, "kept, so it does not return to Screenshots")
+        store.spare("s2", from: "cleanup-screenshots")
+        XCTAssertTrue(store.queuedGroups.isEmpty)
+    }
+
+    func testNothingIsKeptFromTheQueueWhileADeletionIsUnverified() {
+        let store = LibraryStore(directory: directory)
+        store.groups = [makeGroup("g1", ["a", "b", "c"])]
+        store.queue(groupID: "g1", kept: ["a"])
+        store.pending = [PendingDeletion(groupID: "g1", kept: ["a"], removed: ["b", "c"])]
+        store.spare("b", from: "g1")
+        XCTAssertEqual(store.groups[0].kept, ["a"])
     }
 }
