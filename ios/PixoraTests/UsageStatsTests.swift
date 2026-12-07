@@ -104,4 +104,13 @@ import XCTest
         UsageStats.start()
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
+
+    func testThePrivacyPolicyRowNeedsAFullHTTPSAddress() {
+        XCTAssertEqual(PrivacyPolicy.parse(" https://pixora.example/privacy ")?.host, "pixora.example")
+        XCTAssertNil(PrivacyPolicy.parse(nil))
+        XCTAssertNil(PrivacyPolicy.parse(""))
+        XCTAssertNil(PrivacyPolicy.parse("$(PRIVACY_POLICY_URL)"), "an unexpanded build setting")
+        XCTAssertNil(PrivacyPolicy.parse("http://pixora.example/privacy"))
+        XCTAssertNil(PrivacyPolicy.parse("pixora.example/privacy"))
+    }
 }

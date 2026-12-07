@@ -484,6 +484,12 @@
       "path": "UsageStatsTests.swift",
       "sourceTree": "<group>"
     },
+    "3440BA9A3F6EDF0E76CA5F6A": {
+      "isa": "PBXFileReference",
+      "lastKnownFileType": "sourcecode.swift",
+      "path": "WordmarkTests.swift",
+      "sourceTree": "<group>"
+    },
     "94D2B8E0EDAC37B3B2B5C4A2": {
       "isa": "PBXGroup",
       "children": [
@@ -507,7 +513,8 @@
         "AACEF6616BE9DA6DC286820B",
         "8A950F6D230E72315302BD6A",
         "F1352008CDBF6BE18E67CAB5",
-        "A65C7274E2E704B0C5FADB14"
+        "A65C7274E2E704B0C5FADB14",
+        "3440BA9A3F6EDF0E76CA5F6A"
       ],
       "sourceTree": "<group>",
       "path": "PixoraTests"
@@ -588,6 +595,9 @@
         "INFOPLIST_FILE": "Pixora/Info.plist",
         "TELEMETRYDECK_APP_ID": "C7F06094-526E-41A8-993F-906AD7079A62",
         "TELEMETRYDECK_NAMESPACE": "com.pixoraapp",
+        "MARKETING_VERSION": "0.1.0",
+        "CURRENT_PROJECT_VERSION": "1",
+        "PRIVACY_POLICY_URL": "",
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "OTHER_LDFLAGS": [
@@ -617,6 +627,9 @@
         "INFOPLIST_FILE": "Pixora/Info.plist",
         "TELEMETRYDECK_APP_ID": "C7F06094-526E-41A8-993F-906AD7079A62",
         "TELEMETRYDECK_NAMESPACE": "com.pixoraapp",
+        "MARKETING_VERSION": "0.1.0",
+        "CURRENT_PROJECT_VERSION": "1",
+        "PRIVACY_POLICY_URL": "",
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "OTHER_LDFLAGS": [
@@ -1151,6 +1164,10 @@
       "isa": "PBXBuildFile",
       "fileRef": "A65C7274E2E704B0C5FADB14"
     },
+    "65AF59CFB6BB594D0F7324E9": {
+      "isa": "PBXBuildFile",
+      "fileRef": "3440BA9A3F6EDF0E76CA5F6A"
+    },
     "8C28BD7E83EA237748DF87EB": {
       "isa": "PBXSourcesBuildPhase",
       "buildActionMask": 2147483647,
@@ -1175,7 +1192,8 @@
         "D876CD7DCE300B8706C8721C",
         "7D63D3048FBCAB1849E8569F",
         "34FDFF3AEC49272788D58CEB",
-        "4AB5EEA14F52395A483F2D5A"
+        "4AB5EEA14F52395A483F2D5A",
+        "65AF59CFB6BB594D0F7324E9"
       ],
       "runOnlyForDeploymentPostprocessing": 0
     },

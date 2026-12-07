@@ -13,10 +13,9 @@ extension Color {
     /// The one soft accent: the suggested choice. Sage text on sage keeps well over 4.5:1.
     static let sage = Color(red: 0.851, green: 0.875, blue: 0.804)
     static let sageInk = Color(red: 0.184, green: 0.227, blue: 0.133)
-    /// Pale yellow for photos waiting in Ready to clear: noticed, not alarming. Its text keeps over 4.5:1.
-    static let butter = Color(red: 0.984, green: 0.953, blue: 0.851)
-    static let butterInk = Color(red: 0.310, green: 0.227, blue: 0.024)
-    static let butterMuted = Color(red: 0.400, green: 0.310, blue: 0.075)
+    /// Soft yellow for photos waiting in Ready to clear, on the banner and the header's bin. Ink on
+    /// it keeps over 12:1.
+    static let amber = Color(red: 0.969, green: 0.902, blue: 0.659)
     /// Pale blue with its ink: the offer of notifications about new photos.
     static let sky = Color(red: 0.878, green: 0.918, blue: 0.961)
     static let skyInk = Color(red: 0.098, green: 0.212, blue: 0.361)
@@ -69,8 +68,6 @@ struct StudioQueueButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let count: Int
     var onDark = false
-    /// Off in the navigation bar, where iOS caps the text size; VoiceOver still hears the count.
-    var showsCount = true
     let identifier: String
     let open: () -> Void
 
@@ -78,24 +75,31 @@ struct StudioQueueButton: View {
         Button(action: open) {
             // The count sits beside the tray rather than in a badge, so it grows with the text size.
             HStack(spacing: 6) {
-                // The tray bounces when photos arrive, so it is clear where a decision went.
-                Image(systemName: "tray").symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : count)
-                if count > 0 && showsCount {
+                // The bin bounces when photos arrive, so it is clear where a decision went.
+                Image(systemName: "trash").symbolEffect(
+                    .bounce, options: .nonRepeating, value: reduceMotion ? 0 : count)
+                if count > 0 {
                     Text(count.formatted()).font(.subheadline.monospacedDigit().weight(.semibold))
                         .contentTransition(.numericText(value: Double(count)))
                         .transition(.opacity.combined(with: .scale))
                 }
             }
-            .padding(.horizontal, count > 0 && showsCount ? 14 : 0)
+            // Yellow as soon as one photo waits, like the Ready to clear banner it opens.
+            .foregroundStyle(count > 0 ? Color.ink : onDark ? Color.paper : Color.ink)
+            .padding(.horizontal, count > 0 ? 14 : 0)
             .animation(reduceMotion ? nil : .studioSpring, value: count)
             .tapTarget(width: 44)
-            .background(onDark ? Color.studioPanel : .studioChip, in: Capsule())
+            .background(count > 0 ? Color.amber : onDark ? Color.studioPanel : .studioChip, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ready to clear")
         .accessibilityValue("\(count) \(count == 1 ? "photo" : "photos")")
         .accessibilityAddTraits(.isButton)
+        // In a navigation bar iOS caps the text size, so a long press shows the count enlarged.
+        .accessibilityShowsLargeContentViewer {
+            Label("\(count) to clear", systemImage: "trash")
+        }
         .accessibilityIdentifier(identifier)
     }
 }
@@ -201,23 +205,6 @@ struct StudioOfferCard: View {
     }
 }
 
-/// A thin bar for how much of a list is done.
-struct StudioProgress: View {
-    let fraction: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Capsule().fill(Color.studioChip).frame(height: 4)
-            .overlay(alignment: .leading) {
-                GeometryReader { proxy in
-                    Capsule().fill(Color.ink).frame(width: proxy.size.width * min(max(fraction, 0), 1))
-                }
-            }
-            .animation(reduceMotion ? nil : .studioSpring, value: fraction)
-            .accessibilityHidden(true)
-    }
-}
-
 struct StudioHeading: View {
     let title: String
     let size: CGFloat
@@ -267,25 +254,54 @@ struct StudioState: View {
     }
 }
 
+/// PIXORA spelled in photo tiles, like the scan grid and the app icon's P. VoiceOver reads "Pixora".
 struct StudioWordmark: View {
-    @ScaledMetric(relativeTo: .subheadline) private var dotDiameter: CGFloat = 5.6
+    /// One tile's step. It grows with text size, but only so far: a logo stays one line.
+    @ScaledMetric(relativeTo: .subheadline) private var scaledUnit: CGFloat = 4
     var identifier = "studio-wordmark"
 
+    private var unit: CGFloat { min(scaledUnit, 6) }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Circle().fill(Color.ink).frame(width: dotDiameter, height: dotDiameter)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.bottom] }
-                .accessibilityHidden(true)
-            Text("PIXORA")
-                .scaledFont(16, weight: .bold, relativeTo: .subheadline)
-                .tracking(1.15)
-                // A logo stays one word: at the largest sizes it shrinks instead of breaking.
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .accessibilityLabel("Pixora")
-                .accessibilityIdentifier(identifier)
+        let cells = Self.cells
+        Canvas { context, _ in
+            let tile = unit * 0.84
+            for cell in cells {
+                let rect = CGRect(
+                    x: CGFloat(cell.column) * unit, y: CGFloat(cell.row) * unit, width: tile, height: tile)
+                context.fill(Path(roundedRect: rect, cornerRadius: unit * 0.2), with: .color(Color.ink))
+            }
         }
-        .foregroundStyle(Color.ink)
+        .frame(width: CGFloat(Self.columns) * unit - unit * 0.16, height: 6 * unit - unit * 0.16)
+        .accessibilityRepresentation { Text("Pixora") }
+        .accessibilityIdentifier(identifier)
     }
+
+    /// Each letter on a six-row grid, one empty column between letters. The P is the app icon's.
+    static let letters: [[String]] = [
+        ["111.", "1..1", "1..1", "111.", "1...", "1..."],  // P
+        ["1", "1", "1", "1", "1", "1"],  // I
+        ["1..1", "1..1", ".11.", ".11.", "1..1", "1..1"],  // X
+        [".11.", "1..1", "1..1", "1..1", "1..1", ".11."],  // O
+        ["111.", "1..1", "1..1", "111.", "1.1.", "1..1"],  // R
+        [".11.", "1..1", "1..1", "1111", "1..1", "1..1"],  // A
+    ]
+
+    static var columns: Int { letters.reduce(0) { $0 + $1[0].count } + letters.count - 1 }
+
+    static let cells: [(row: Int, column: Int)] = {
+        var cells: [(row: Int, column: Int)] = []
+        var start = 0
+        for letter in letters {
+            for (row, line) in letter.enumerated() {
+                for (column, mark) in line.enumerated() where mark == "1" {
+                    cells.append((row, start + column))
+                }
+            }
+            start += letter[0].count + 1
+        }
+        return cells
+    }()
 }
 
 struct StudioSamplePhoto: View {
@@ -377,9 +393,10 @@ struct StudioScanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // Edge to edge, past Home's side margins, with no frame: the grid is the screen.
             ScanTileGrid(startedAt: animationStartedAt, finishing: isFinishing)
-                .frame(maxWidth: 240)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, -20)
+                .padding(.bottom, 8)
             counter
             Text(stage).font(.subheadline).foregroundStyle(Color.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -399,9 +416,6 @@ struct StudioScanCard: View {
             .accessibilityHint("Sorts the photos already read. Continue to scan the rest later.")
         }
         .foregroundStyle(Color.ink)
-        .padding(16)
-        .background(Color.paper, in: RoundedRectangle(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.ink.opacity(0.12)).allowsHitTesting(false) }
     }
 
     /// The activity without its count, which the large number already shows.
@@ -560,9 +574,6 @@ struct ScanTileGrid: View {
                 draw(in: canvas, size: size, elapsed: elapsed)
             }
             .aspectRatio(CGFloat(Self.columns) / CGFloat(Self.rows), contentMode: .fit)
-            .background(Color.soft)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.ink.opacity(0.12)) }
             .accessibilityHidden(true)
         }
         // Loops while scanning; once the scan ends, the round in progress plays out and stays.
@@ -582,12 +593,13 @@ struct ScanTileGrid: View {
             lines.move(to: CGPoint(x: x, y: 0))
             lines.addLine(to: CGPoint(x: x, y: size.height))
         }
-        for row in 1..<Self.rows {
+        for row in 0...Self.rows {
             let y = CGFloat(row) * cell
             lines.move(to: CGPoint(x: 0, y: y))
             lines.addLine(to: CGPoint(x: size.width, y: y))
         }
         canvas.stroke(lines, with: .color(.ink.opacity(0.10)), lineWidth: 1)
+        drawOthers(in: canvas, cell: cell, finish: elapsed)
 
         let staged = min(Self.completedGroups, Self.groupingStart + max(0, elapsed - Self.finishGrouping) * 2.2)
         drawTiles(in: canvas, cell: cell, time: staged, finish: elapsed)
@@ -613,6 +625,38 @@ struct ScanTileGrid: View {
         canvas.stroke(line, with: .color(.paper), lineWidth: 4)
         canvas.stroke(line, with: .color(.ink.opacity(0.88)), lineWidth: 1.5)
     }
+
+    /// Photos with no match fill the rest of the grid. They stay where they are and fade back
+    /// once the matches are found, so the grid reads as a whole library, not a few tiles.
+    private func drawOthers(in canvas: GraphicsContext, cell: CGFloat, finish: Double) {
+        let found = ease((finish - Self.finishGrouping) / 0.6)
+        for other in Self.others {
+            let side = cell * 0.73
+            let center = CGPoint(x: (other.column + 0.5) * cell, y: (other.row + 0.5) * cell)
+            let rect = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+            let shape = Path(roundedRect: rect, cornerRadius: 5)
+            var layer = canvas
+            layer.opacity = 1 - found * 0.55
+            layer.fill(shape, with: .color(.soft))
+            var glyph = layer.resolve(Text(Image(systemName: other.symbol)).font(.system(size: cell * 0.30)))
+            glyph.shading = .color(.ink.opacity(0.45))
+            layer.draw(glyph, at: center)
+        }
+    }
+
+    private struct Other {
+        let symbol: String
+        let column: Double
+        let row: Double
+    }
+
+    /// The cells the moving tiles never use.
+    private static let others = [
+        Other(symbol: "leaf", column: 1, row: 0), Other(symbol: "cloud", column: 2, row: 0),
+        Other(symbol: "heart", column: 3, row: 0), Other(symbol: "person", column: 4, row: 0),
+        Other(symbol: "car", column: 5, row: 0), Other(symbol: "building.2", column: 0, row: 2),
+        Other(symbol: "fish", column: 2, row: 2),
+    ]
 
     private func drawGroups(in canvas: GraphicsContext, cell: CGFloat, time: Double, finish: Double) {
         for group in 0..<3 {

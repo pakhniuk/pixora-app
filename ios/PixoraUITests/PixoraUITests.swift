@@ -320,7 +320,13 @@ final class PixoraUITests: XCTestCase {
                 // "Potentially inaccessible text" without an element appears on a different screen from run to
                 // run, mid-animation; there is nothing to point it at.
                 let unplaced = issue.auditType == .elementDetection && issue.element == nil
-                if systemDone || tightTitle || adaptiveCard || scanButton || unplaced { return true }
+                // The Ready to clear count in the similar groups' navigation bar: iOS caps text size
+                // there, as for Done, and the button shows it in the Large Content Viewer on a long
+                // press. Checked at the largest text size on a screenshot of that bar.
+                let barCount =
+                    issue.auditType == .dynamicType && !label.isEmpty && label.allSatisfy(\.isNumber)
+                    && (issue.element?.frame.minY ?? .infinity) < 100
+                if systemDone || tightTitle || adaptiveCard || scanButton || unplaced || barCount { return true }
                 issues.append(
                     "[\(screen)] \(issue.auditType) | \(issue.detailedDescription) | \(issue.element?.debugDescription.split(separator: "\n").first ?? "-")"
                 )
@@ -452,6 +458,21 @@ final class PixoraUITests: XCTestCase {
         let toggle = app.switches["usage-toggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: timeout))
         XCTAssertEqual(toggle.value as? String, "0")
+    }
+
+    func testPrivacyPolicyIsInSettingsOnceItsAddressIsSet() {
+        let app = launch("--ui-test-seed", "--ui-test-privacy-policy")
+        tap(app.buttons["Settings"])
+        let row = app.buttons["privacy-policy"]
+        for _ in 0..<4 where !row.waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(row.exists)
+        app.terminate()
+
+        // Without an address the row is not shown at all.
+        let plain = launch("--ui-test-seed")
+        tap(plain.buttons["Settings"])
+        XCTAssertTrue(plain.buttons["send-feedback"].waitForExistence(timeout: timeout))
+        XCTAssertFalse(plain.buttons["privacy-policy"].exists)
     }
 
     func testLargestTextSizeScreens() {

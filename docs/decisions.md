@@ -2,6 +2,24 @@
 
 Product and architecture decisions, newest first. Each one says what was decided, why, and what it changes. Add a new entry instead of editing an old one; when a decision is reversed, say so in the new entry and link the old one.
 
+## 2026-12-06: The icon and the logo are made of photo tiles
+
+- **Decision:** the app icon is a P of rounded tiles on paper, the first tile darker; the in-app logo spells PIXORA in the same tiles instead of a typed wordmark with a dot.
+- **Why:** the old icon was the whole word, unreadable at Home Screen size. The owner picked the tile P from four sketches (typed .P light and dark, tile P, overlapping photos). Tiles echo the scan grid and the photos the app sorts, and one tile set for icon and logo keeps them one brand.
+- **Changes:** `StudioWordmark` in `StudioStyle.swift` (a `Canvas` with an accessibility representation, so VoiceOver and UI tests still find the "Pixora" text), `AppIcon.png`, new `scripts/make-app-icon.swift` (opaque PNG, as App Store Connect requires). Test: `WordmarkTests`.
+
+## 2026-12-06: Home separates the total from the sections; the tray turns amber when it holds anything
+
+- **Decision:** the space to free heads the Library card in black; Similar photos becomes a row like the clean-up sections; the progress bar on Similar photos is removed; the header button for Ready to clear is a bin, always shows its count and is soft yellow while Ready to clear holds a photo; the Ready to clear banner is soft yellow with a plain Review link (a strong amber and other colours were tried and were too loud); the scan animation is frameless and full width, with unrelated tiles among the similar ones.
+- **Why:** the owner's review on the phone: the total read as one more section (a separate black card was tried and folded back into the card, since apart it read as an unrelated block), the large Similar figure competed with it, the bar repeated the text beside it, a grey tray did not say photos were waiting, and a framed grid looked like a card instead of the whole library being read.
+- **Changes:** `LibraryHome.swift` (`LibraryDashboard`), `PixoraApp.swift` (Similar photos header), `ClearQueue.swift` (`QueuedRow`), `StudioStyle.swift` (`Color.amber`, `StudioQueueButton`, `StudioScanCard`, `ScanTileGrid`; `StudioProgress` and the butter colours removed). Existing UI tests and the accessibility audit cover these screens.
+
+## 2026-12-06: TestFlight builds number themselves; the privacy policy lives in the repository
+
+- **Decision:** the build number is a build setting the archive script sets to the UTC time; the privacy policy is written in `docs/privacy-policy.md`, published by the owner, and linked in Settings through the `PRIVACY_POLICY_URL` build setting (no row while it is empty). The app's manifest declares the device ID that TelemetryDeck hashes. Developer tools stay behind seven taps on the version line in Release, since the owner calibrates with Release builds on the phone and they send nothing.
+- **Why:** QA item DIST-02: every upload needs a new build number, and external TestFlight review needs a privacy policy in the app and in App Store Connect. A timestamp never repeats and needs no commit per upload. A setting keeps an unpublished address out of the app, as with the TelemetryDeck ID. The app manifest should match the App Privacy answers, which include the SDK's device ID.
+- **Changes:** `Info.plist`, `scripts/generate-ios-project.py`, `scripts/archive-testflight.sh`, `PrivacyPolicy` in `StudioSettingsView.swift`, `PrivacyInfo.xcprivacy`, `docs/privacy-policy.md`, `docs/testflight-checklist.md`. Tests: `testThePrivacyPolicyRowNeedsAFullHTTPSAddress`, `testPrivacyPolicyIsInSettingsOnceItsAddressIsSet`.
+
 ## 2026-12-06: Fixes from the first-beta QA review
 
 - **Decision:** Delete waits for scans and regroups; a scan settles an unverified deletion only with full access and otherwise leaves the journal alone; with limited access the person can put the unverified groups back for review. Sizes are estimates from public PhotoKit properties. Opting out of usage numbers stops the SDK and deletes its queue. Each regroup has its own generation. Zoom keeps three images at most.
