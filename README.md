@@ -4,6 +4,15 @@ An iPhone app that finds similar photos, suggests the best one in each group and
 
 **Status:** phase 1, a closed beta without AI. Features are done and checked on a real iPhone; TestFlight waits on the Apple Developer Program and a Privacy Policy. See the [CHANGELOG](CHANGELOG.md).
 
+## Screenshots
+
+Home and Compare in the [Pixora Studio beta](https://github.com/pakhniuk/pixora-app/tree/phase-1-beta), shown with the app's demo photos.
+
+<p>
+  <img src="docs/screenshots/home.png" alt="Pixora Home in demo mode, showing photo groups and cleanup categories" width="250" />
+  <img src="docs/screenshots/compare.png" alt="Pixora Compare screen with a cat photo and a filmstrip of similar shots" width="250" />
+</p>
+
 ## How it works
 
 1. Pixora scans the library on the phone (Vision feature prints and quality signals) and groups similar shots. A large iCloud library can be paused and continued.
