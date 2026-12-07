@@ -306,8 +306,6 @@ struct RootView: View {
         HStack(spacing: 8) {
             StudioQueueButton(
                 count: store.queuedGroups.reduce(0) { $0 + $1.extras.count },
-                // The similar groups show the count in their Ready to clear line instead.
-                showsCount: !inBar,
                 identifier: "studio-open-queue"
             ) {
                 showingQueue = true
@@ -637,7 +635,6 @@ struct RootView: View {
         VStack(alignment: .leading, spacing: 6) {
             if decided > 0 {
                 // How far the review has come, so finishing the list feels within reach.
-                StudioProgress(fraction: Double(decided) / Double(max(total, 1)))
                 Text(
                     "\(decided) of \(total) groups"
                         + (store.suggestedBytes > 0

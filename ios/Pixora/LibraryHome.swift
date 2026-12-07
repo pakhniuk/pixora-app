@@ -49,6 +49,12 @@ struct LibrarySummary: Equatable {
     /// unit jumping from bytes to megabytes.
     static func rollStart(_ total: Int64) -> Int64 { total / 10 }
 
+    /// True while Similar photos is not final yet: a scan or regroup is sorting photos, or the
+    /// groups waiting have no size yet. Home then spins instead of showing a number or "All sorted".
+    func similarLoading(sorting: Bool) -> Bool {
+        sorting || (measuring && groupsToReview > 0 && similarBytes == 0)
+    }
+
     /// A size in words when there is no number to show, so a blank never reads as an error.
     static func sizeText(_ bytes: Int64, measuring: Bool, hasItems: Bool) -> String {
         if bytes > 0 { return "≈ \(PhotoSizes.text(bytes))" }
@@ -88,26 +94,22 @@ struct LibraryDashboard: View {
     let openSimilar: () -> Void
     let openCleanup: (CleanupKind) -> Void
     @EnvironmentObject private var store: LibraryStore
-    /// Layouts switch on the text size rather than on what fits, so Apple's audit sees the same
-    /// text grow instead of a different view taking its place.
-    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The total as it rolls up to `summary.totalBytes`.
     @State private var shownTotal: Int64 = 0
-    /// The height of a large figure, so a word in its place takes the same room.
-    @ScaledMetric(relativeTo: .largeTitle) private var numberHeight: CGFloat = 41
 
     var body: some View {
+        // One card: the number the person came for heads it in black, the places it comes from follow.
         VStack(spacing: 0) {
-            total
-            Divider().overlay(Color.studioChip)
+            total.background(Color.ink)
             similar
             ForEach(summary.categories, id: \.kind) { category in
                 Divider().overlay(Color.studioChip)
                 row(category)
             }
         }
-        .background(Color.white.opacity(0.45), in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.white.opacity(0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.studioChip, lineWidth: 1))
         .disabled(store.deleting)
     }
@@ -143,77 +145,73 @@ struct LibraryDashboard: View {
             }
             if summary.totalBytes > 0 && summary.totalIsPartial {
                 Text(summary.measuring ? "Estimate so far, still measuring" : "Estimate so far; some sizes are unknown")
-                    .font(.footnote).foregroundStyle(Color.muted)
+                    .font(.footnote).foregroundStyle(Color.studioMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("home-total-partial")
             }
             if summary.freedBytes > 0 {
                 // "Removed", not "freed": the space returns only once Recently Deleted empties.
                 Label("\(PhotoSizes.text(summary.freedBytes)) removed with Pixora", systemImage: "checkmark.circle")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.sageInk)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.sage)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("freed-so-far")
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .foregroundStyle(Color.paper)
+        .padding(.horizontal, 16).padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Laid out like the clean-up rows below it: icon, name, what waits, size.
     private var similar: some View {
-        Button(action: openSimilar) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Similar photos").font(.headline)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").studioChevron().foregroundStyle(Color.muted)
+        let sorting = store.scanning || store.regrouping
+        let loading = summary.similarLoading(sorting: sorting)
+        return Button(action: openSimilar) {
+            AdaptiveStack(spacing: 14) {
+                Image(systemName: "square.on.square").font(.body).frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Similar photos").font(.subheadline.weight(.semibold))
+                    Text(similarCaption(sorting: sorting))
+                        .font(.subheadline).foregroundStyle(Color.muted)
                 }
-                if !textSize.isAccessibilitySize {
-                    HStack(alignment: .top, spacing: 16) {
-                        figure(summary.groupsToReview.formatted(), groupsCaption)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Rectangle().fill(Color.studioChip).frame(width: 1).frame(maxHeight: .infinity)
-                        figure(bytesText, "space to clear").frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        figure(summary.groupsToReview.formatted(), groupsCaption)
-                        figure(bytesText, "space to clear")
-                    }
+                Spacer(minLength: 8)
+                if loading {
+                    // No end to show: sorting and measuring report no reliable share done.
+                    ProgressView().controlSize(.small).tint(Color.ink)
+                        .accessibilityIdentifier("home-similar-loading")
+                } else if summary.similarBytes > 0 {
+                    Text(approximate(summary.similarBytes))
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
                 }
+                Image(systemName: "chevron.right").studioChevron().foregroundStyle(Color.muted)
+                    .accessibilityHidden(true)
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Similar photos")
         .accessibilityValue(
-            "\(summary.groupsToReview) \(groupsCaption)"
-                + (summary.similarBytes > 0 ? ", about \(PhotoSizes.text(summary.similarBytes)) to clear" : "")
+            similarCaption(sorting: sorting)
+                + (!loading && summary.similarBytes > 0
+                    ? ", about \(PhotoSizes.text(summary.similarBytes)) to clear" : "")
+                + (loading ? ", still sorting" : "")
         )
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("home-similar")
     }
 
+    /// Groups to review once there are some; while photos are still being sorted, what is
+    /// happening instead of an "All sorted" that is not true yet.
+    private func similarCaption(sorting: Bool) -> String {
+        if summary.groupsToReview > 0 { return "\(summary.groupsToReview.formatted()) \(groupsCaption)" }
+        return sorting ? "Finding similar photos…" : "All sorted"
+    }
+
     private var groupsCaption: String { summary.groupsToReview == 1 ? "group to review" : "groups to review" }
-    private var bytesText: String {
-        LibrarySummary.sizeText(
-            summary.similarBytes, measuring: summary.measuring, hasItems: summary.groupsToReview > 0)
-    }
-
-    /// A number is large; a word in its place ("Measuring…") is set smaller so it reads as a note.
-    private func figure(_ value: String, _ caption: String) -> some View {
-        let number = value.first?.isNumber == true || value.hasPrefix("≈")
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(value).scaledFont(number ? 34 : 17, weight: .semibold).monospacedDigit()
-                // Keeps the caption level with the one beside it, which sits under a large number.
-                .frame(minHeight: number ? nil : numberHeight, alignment: .bottomLeading)
-                .contentTransition(.numericText())
-            Text(caption).font(.subheadline).foregroundStyle(Color.muted)
-        }
-    }
-
     private func row(_ category: LibrarySummary.Category) -> some View {
         Button {
             openCleanup(category.kind)

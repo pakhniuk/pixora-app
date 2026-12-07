@@ -9,32 +9,33 @@ struct QueuedRow: View {
     private var photos: Int { store.queuedGroups.map(\.extras.count).reduce(0, +) }
 
     var body: some View {
-        // The whole row is the button, tinted pale yellow so waiting photos are noticed without
-        // looking like a warning.
+        // The whole row is the button, in yellow so waiting photos are the next thing to see, with
+        // the bin in the header the same colour.
         Button(action: open) {
             // Stacked at the largest text sizes, where a row broke words in the middle.
             AdaptiveStack(spacing: 12) {
-                Image(systemName: "trash").font(.body)
+                Image(systemName: "trash").font(.body.weight(.semibold))
+                    .frame(width: 40, height: 40).background(Color.ink.opacity(0.1), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(photos.formatted()) \(photos == 1 ? "photo" : "photos") to clear")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                         .contentTransition(.numericText(value: Double(photos)))
                     if store.queuedBytes > 0 {
-                        Text(PhotoSizes.text(store.queuedBytes)).font(.caption).foregroundStyle(Color.butterMuted)
+                        Text("Frees about \(PhotoSizes.text(store.queuedBytes))").font(.subheadline)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     Text("Review")
-                    Image(systemName: "chevron.right").font(.footnote)
+                    Image(systemName: "arrow.right").font(.subheadline.weight(.bold))
                 }
                 .font(.subheadline.weight(.semibold))
             }
-            .foregroundStyle(Color.butterInk)
-            .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 44)
-            .background(Color.butter, in: RoundedRectangle(cornerRadius: 18))
-            .contentShape(RoundedRectangle(cornerRadius: 18))
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 14).padding(.vertical, 14).frame(minHeight: 44)
+            .background(Color.amber, in: RoundedRectangle(cornerRadius: 20))
+            .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

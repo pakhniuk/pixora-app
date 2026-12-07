@@ -147,6 +147,13 @@ struct StudioSettingsView: View {
             if UsageStats.available || ProcessInfo.processInfo.arguments.contains("--ui-test-usage-offer") {
                 UsageSharingSetting()
             }
+            if let url = PrivacyPolicy.url {
+                Divider()
+                StudioSettingsRow(
+                    "Privacy Policy", detail: "What Pixora does with your photos and data", symbol: "hand.raised"
+                ) { openURL(url) }
+                .accessibilityIdentifier("privacy-policy")
+            }
         }
     }
 
@@ -347,5 +354,26 @@ private struct StudioSettingsRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(detail ?? "")
+    }
+}
+
+/// The published privacy policy, from the `PRIVACY_POLICY_URL` build setting. App Review and
+/// TestFlight need it in the app too, not only in App Store Connect. Nil hides the row.
+enum PrivacyPolicy {
+    static var url: URL? {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-privacy-policy") {
+                return URL(string: "https://example.com/privacy")
+            }
+        #endif
+        return parse(Bundle.main.object(forInfoDictionaryKey: "PixoraPrivacyPolicyURL") as? String)
+    }
+
+    /// Only a full https address counts, so an unset or mistyped setting shows nothing.
+    static func parse(_ value: String?) -> URL? {
+        guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty,
+            let url = URL(string: value), url.scheme == "https", url.host?.isEmpty == false
+        else { return nil }
+        return url
     }
 }

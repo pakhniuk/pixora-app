@@ -24,7 +24,7 @@ Scope is the first free, on-device iOS beta through external TestFlight. This re
 | DIST-01 | Fixed. `PhotoSizes.estimate` uses public resource type, format, pixel size and duration; nothing is downloaded. Compare the estimates with iPhone Storage on the phone. |
 | A11Y-01, TEST-01 | Fixed earlier on this branch; the audit and the label test pass. |
 | PRIV-01 | Fixed in code. No calls `TelemetryDeck.terminate()` and deletes the SDK's queue file; launches without sharing delete it too. The offline opt-out sequence still needs a disposable install. |
-| DIST-02 | Owner: build number, privacy policy URL in Settings and App Store Connect, signed archive. |
+| DIST-02 | Repository side done: build number per upload (`scripts/archive-testflight.sh`), Privacy Policy row in Settings, policy text in `docs/privacy-policy.md`, manifest matches the SDK. Policy published at https://pakhniuk.github.io/pixora-app/privacy/. Owner: App Store Connect record and App Privacy answers, signed archive; see `docs/testflight-checklist.md`. |
 | FLOW-01 | Fixed. Each regroup has its own generation; a regroup that sees review changes made meanwhile groups again. |
 | PERF-01 | Partly. Scan listing runs off the main actor and the scan time includes grouping. Store start-up still decodes on the main actor; profile cold launch on the phone before moving it. |
 | PERF-02 | Fixed. Zoom keeps the shown photo and its two neighbours. Peak memory on an older phone still to record. |

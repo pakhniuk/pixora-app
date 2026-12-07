@@ -144,6 +144,16 @@ import XCTest
         // A total that leaves out an unsized part says so; videos are named apart from photos.
         XCTAssertTrue(LibrarySummary(photos: 5, groupsToReview: 1, similarBytes: 0, categories: []).totalIsPartial)
         XCTAssertFalse(LibrarySummary(photos: 5, groupsToReview: 1, similarBytes: 9, categories: []).totalIsPartial)
+        // Similar photos spins while photos are sorted or its groups have no size yet, never once settled.
+        let unsized = LibrarySummary(
+            photos: 5, groupsToReview: 1, similarBytes: 0, categories: [], measuring: true)
+        XCTAssertTrue(unsized.similarLoading(sorting: false))
+        let settled = LibrarySummary(photos: 5, groupsToReview: 1, similarBytes: 9, categories: [])
+        XCTAssertTrue(settled.similarLoading(sorting: true))
+        XCTAssertFalse(settled.similarLoading(sorting: false))
+        XCTAssertFalse(
+            LibrarySummary(photos: 5, groupsToReview: 0, similarBytes: 0, categories: [], measuring: true)
+                .similarLoading(sorting: false))
         XCTAssertEqual(
             LibrarySummary(photos: 5, videos: 1, groupsToReview: 0, similarBytes: 0, categories: []).scannedText,
             "4 photos and 1 video")

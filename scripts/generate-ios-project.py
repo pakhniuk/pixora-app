@@ -51,7 +51,13 @@ grdb_build = obj('GRDBBuild', {'isa': 'PBXBuildFile', 'productRef': grdb_product
 telemetry_package = obj('TelemetryPackage', {'isa': 'XCRemoteSwiftPackageReference', 'repositoryURL': 'https://github.com/TelemetryDeck/SwiftSDK', 'requirement': {'kind': 'upToNextMajorVersion', 'minimumVersion': '2.0.0'}})
 telemetry_product = obj('TelemetryProduct', {'isa': 'XCSwiftPackageProductDependency', 'package': telemetry_package, 'productName': 'TelemetryDeck'})
 telemetry_build = obj('TelemetryBuild', {'isa': 'PBXBuildFile', 'productRef': telemetry_product})
-app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.pixoraapp.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', TELEMETRYDECK_APP_ID='C7F06094-526E-41A8-993F-906AD7079A62', TELEMETRYDECK_NAMESPACE='com.pixoraapp', ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor',
+app_settings = dict(base, PRODUCT_BUNDLE_IDENTIFIER='com.pixoraapp.pixora', PRODUCT_NAME='Pixora', INFOPLIST_FILE='Pixora/Info.plist', TELEMETRYDECK_APP_ID='C7F06094-526E-41A8-993F-906AD7079A62', TELEMETRYDECK_NAMESPACE='com.pixoraapp',
+    # The version people see, and the build number App Store Connect needs to be new for every upload:
+    # scripts/archive-testflight.sh passes a timestamp, so these stay as they are in the repository.
+    MARKETING_VERSION='0.1.0', CURRENT_PROJECT_VERSION='1',
+    # Shown as Privacy Policy in Settings once set; empty hides the row. Set it to the published policy.
+    PRIVACY_POLICY_URL='',
+    ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon', ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME='AccentColor',
     # PhotosUI only adds methods to PHPhotoLibrary, which Swift does not link on its own; without this
     # the limited-library picker crashes with an unrecognized selector.
     OTHER_LDFLAGS=['$(inherited)', '-framework', 'PhotosUI'])

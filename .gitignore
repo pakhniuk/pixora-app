@@ -14,6 +14,7 @@ ios/build/
 ios/build-device/
 ios/build-preview/
 ios/build-check/
+ios/build-archive/
 ios/**/xcuserdata/
 ios/**/*.xcuserstate
 
